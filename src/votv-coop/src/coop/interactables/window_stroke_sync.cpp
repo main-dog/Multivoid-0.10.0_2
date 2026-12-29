@@ -3,6 +3,7 @@
 #include "coop/interactables/window_stroke_sync.h"
 
 #include "coop/config/config.h"
+#include "coop/element/intent_authority.h"
 #include "coop/element/object_scan_hub.h"
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
@@ -63,6 +64,7 @@ struct Pending {
 std::deque<Pending> g_inbound;
 
 uint64_t g_sent = 0, g_applied = 0, g_unsent = 0, g_expired = 0;
+uint64_t g_accepted = 0, g_refusedReach = 0;
 
 // ---- the window singleton, found by the shared scan ----
 void*    g_window = nullptr;
@@ -196,6 +198,23 @@ void Install(coop::net::Session* session) {
 }
 
 void OnReliable(const coop::net::WindowStrokePayload& payload, uint8_t senderPeerSlot) {
+    // B16.5 (RAW-346): host validates dab reach against the bay window's bounds (not actor origin).
+    auto* s = g_session.load(std::memory_order_acquire);
+    if (s && s->role() == coop::net::Role::Host && senderPeerSlot > 0) {
+        void* win = ResolveWindow();
+        if (win) {
+            const auto subj = coop::element::IntentTarget::ForClientIntent(*s, senderPeerSlot, 400.0f)
+                                  .Authorize(win);
+            if (!subj) {
+                ++g_refusedReach;
+                UE_LOGW("window_stroke: refused slot=%u reason=%s dist=%.1f allow=%.1f",
+                        static_cast<unsigned>(senderPeerSlot),
+                        coop::element::OutcomeName(subj.outcome), subj.distUU, subj.reachUU);
+                return;
+            }
+        }
+        ++g_accepted;
+    }
     WC::Dab dab;
     dab.x = payload.x;
     dab.y = payload.y;
@@ -269,7 +288,12 @@ void OnDisconnect() {
     g_outbound.clear();
     g_inbound.clear();
     g_sent = g_applied = g_unsent = g_expired = 0;
+    g_accepted = g_refusedReach = 0;
     WC::ReleaseBrush();
+}
+
+Stats DebugStats() {
+    return Stats{g_accepted, g_refusedReach, g_sent, g_applied};
 }
 
 }  // namespace coop::window_stroke_sync

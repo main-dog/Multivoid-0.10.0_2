@@ -57,6 +57,21 @@ void WriterCases(CheckSink& sink, const fs::path& scratch) {
     }
     sink.Check(!AppendAction(blocker / "sub", act, 1700000000),
                "action log: refuses a blocked folder");
+
+    // Rotation (RAW-390): rotate when live file reaches maxBytes, and replace .old.jsonl on the next rollover.
+    const fs::path rotFolder = root / "rotate";
+    const fs::path rotLive = rotFolder / kActionLogFileName;
+    const fs::path rotOld = rotFolder / kActionLogOldFileName;
+    const std::string r1 = ActionJson(act, 1700000010) + "\n";
+    const std::string r2 = ActionJson(act, 1700000011) + "\n";
+    const std::string r3 = ActionJson(act, 1700000012) + "\n";
+    const uintmax_t cap = static_cast<uintmax_t>(r1.size());
+    const bool ok1 = AppendAction(rotFolder, act, 1700000010, cap);
+    const bool ok2 = AppendAction(rotFolder, act, 1700000011, cap);
+    const bool rotatedFirst = ok1 && ok2 && ReadAll(rotOld) == r1 && ReadAll(rotLive) == r2;
+    const bool ok3 = AppendAction(rotFolder, act, 1700000012, cap);
+    const bool rotatedSecond = ok3 && ReadAll(rotOld) == r2 && ReadAll(rotLive) == r3;
+    sink.Check(rotatedFirst && rotatedSecond, "action log: rotates and replaces old file");
 }
 
 }  // namespace

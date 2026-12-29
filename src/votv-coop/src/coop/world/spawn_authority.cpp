@@ -184,6 +184,9 @@ UE_FACT_FN(kRowSpawnKrampusXmasTree, "spawn_authority", L"prop_xmastree_C", L"sp
 UE_FACT_FN(kRowWokenXmasTree, "spawn_authority", L"prop_xmastree_C", L"woken", Declared);
 UE_FACT_FN(kRowSpawnGiftsXmasTree, "spawn_authority", L"prop_xmastree_C", L"spawnGifts", Declared);
 UE_FACT_FN(kRowFillBootsXmasTree, "spawn_authority", L"prop_xmastree_C", L"fillBoots", Declared);
+// B11.5 (RAW-418, RAW-594): block client kerfusPossessor_C Skerfuro/murderfur spawns.
+UE_FACT_FN(kRowPossssssKerfusPossessor, "spawn_authority", L"kerfusPossessor_C", L"possssss", Declared);
+UE_FACT_FN(kRowManualMurderfurKerfusPossessor, "spawn_authority", L"kerfusPossessor_C", L"manualSpawnMurderfur", Declared);
 
 // One row: the facts row a client must not run, and the tag its refusal log carries. `pre` is the verdict
 // when the row refuses only some calls, null for a row refused whole.
@@ -482,6 +485,8 @@ constexpr Row kRows[] = {
     {&kRowWokenXmasTree,                  "xmasTree.woken"},
     {&kRowSpawnGiftsXmasTree,             "xmasTree.spawnGifts"},
     {&kRowFillBootsXmasTree,              "xmasTree.fillBoots"},
+    {&kRowPossssssKerfusPossessor,        "kerfusPossessor.possssss"},
+    {&kRowManualMurderfurKerfusPossessor, "kerfusPossessor.manualSpawnMurderfur"},
 };
 constexpr int kRowCount = static_cast<int>(std::size(kRows));
 constexpr int kTagBase = 0x53410000;   // 'SA', then the row

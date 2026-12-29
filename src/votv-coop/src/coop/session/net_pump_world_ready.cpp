@@ -18,6 +18,9 @@
 #include "coop/element/bind_wait.h"  // Clear: the messages held for the old world's binds
 #include "coop/element/element_deleter.h"  // Flush after world-swap mirror drains
 #include "coop/props/bracket_position_wait.h"  // Reset: the wait goes with the world
+#include "coop/interactables/device_occupancy.h"
+#include "coop/interactables/miner_sync.h"  // OnWorldChange
+#include "coop/items/economy_intent.h"      // OnWorldChange
 #include "coop/props/prop_drop_intent.h"  // OnWorldChange
 #include "coop/props/remote_prop.h"  // OnWorldChange
 #include "coop/props/trash_mirror.h"  // OnWorldChange
@@ -212,6 +215,9 @@ const char* TickWorldReadyAnnounce(coop::net::Session& session, void* localNow, 
                 coop::ambient_creature_sync::OnWorldChange();
                 coop::ambient_fixture_sync::OnWorldChange();
                 coop::prop_drop_intent::OnWorldChange();
+                coop::device_occupancy::OnWorldChange();
+                coop::miner_sync::OnWorldChange();
+                coop::economy_intent::OnWorldChange();
                 coop::cheats::item_catalog::OnWorldChange();
                 ue_wrap::spawn_menu::OnWorldChange(localNow);
                 coop::element::ElementDeleter::Get().Flush();

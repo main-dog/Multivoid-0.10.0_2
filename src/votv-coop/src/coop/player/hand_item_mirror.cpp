@@ -141,6 +141,22 @@ void SpawnMirror(Hand hand, uint8_t slot, void* puppetActor) {
     // Suppress the Init spawn-catch echo: a display mirror must never be expressed as a world
     // prop.
     coop::prop_echo_suppress::MarkMirrorSpawn(actor);
+    // BeginPlay defers the held Erie parent check until the next tick.
+    // Its constructed root can differ from the one available here.
+    ue_wrap::prop::CallSetIgnoreSave(actor, true);
+    bool preAttached = false;
+    if (hand == Hand::Main) {
+        E::AttachActorToActorKeepWorld(actor, puppetActor, false);
+        void* parent = nullptr;
+        preAttached = E::GetAttachParentActor(actor, parent) && parent == puppetActor;
+    } else {
+        void* const comp = OffHandComponent(puppetActor);
+        void* parent = nullptr;
+        preAttached = comp && E::AttachActorToComponentSocket(actor, comp, nullptr) &&
+                      E::GetAttachParentActor(actor, parent) && parent == puppetActor;
+    }
+    if (want.cls == L"prop_erieHold_C")
+        UE_LOGI("hand_item: Erie before BeginPlay hand=%s preAttached=%d", HandName(hand), preAttached);
     if (!E::FinishDeferredSpawn(actor, loc, rot)) {
         // The begun actor is not left in the world, half made: it is destroyed, silently to the peers.
         UE_LOGW("hand_item: slot %u FinishDeferredSpawn '%ls' failed -- the begun actor is destroyed, and the "
@@ -154,10 +170,7 @@ void SpawnMirror(Hand hand, uint8_t slot, void* puppetActor) {
     E::SetActorSimulatePhysics(actor, false);
     E::SetActorEnableCollision(actor, false);
     const bool unsaved = ue_wrap::prop::CallSetIgnoreSave(actor, true);
-    bool attached = false;
-    // Main hand: attach to puppet actor (KeepWorld) so held-sensitive props like Erie Plush see
-    // GetAttachParentActor() == puppet instead of treating themselves as dropped and cloning into
-    // live NPCs (VOTV-MP/Multivoid#435). DriveMirror still updates the visual hold pose every tick.
+    bool attached = preAttached;
     if (hand == Hand::Main) {
         void* parent = nullptr;
         if (E::GetAttachParentActor(actor, parent) && parent == puppetActor) {
@@ -168,10 +181,24 @@ void SpawnMirror(Hand hand, uint8_t slot, void* puppetActor) {
         }
     } else {
         void* const comp = OffHandComponent(puppetActor);
-        attached = comp && E::AttachActorToComponentSocket(actor, comp, nullptr);
+        // Construction can replace the root or detach it when physics starts.
+        // Snap the finished actor to weapon_off after physics is disabled.
+        // A successful dispatch alone says nothing about the actual parent.
+        void* parent = nullptr;
+        attached = comp && E::AttachActorToComponentSocket(actor, comp, nullptr) &&
+                   E::GetAttachParentActor(actor, parent) && parent == puppetActor;
         if (!attached)
             UE_LOGW("hand_item: slot %u off-hand mirror '%ls' not attached (weapon_off %s)",
                     static_cast<unsigned>(slot), want.cls.c_str(), comp ? "refused the attach" : "did not resolve");
+    }
+    // An unparented held Erie mints a live NPC on the next latent tick.
+    // Never leave a display actor in the world if its attachment failed.
+    if ((!attached || !unsaved) && want.cls.starts_with(L"prop_erieHold")) {
+        UE_LOGW("hand_item: refused orphan Erie mirror, attached=%d ignoreSave=%d", attached, unsaved);
+        coop::prop_echo_suppress::MarkIncomingDestroy(actor);
+        E::DestroyActor(actor);
+        NoteSpawnFailed(MirrorOf(hand, slot), want, puppetActor);
+        return;
     }
     Mirror& m = MirrorOf(hand, slot);
     m = Mirror{};

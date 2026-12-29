@@ -21,6 +21,7 @@
 #include "coop/net/net_clock.h"
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
+#include "coop/props/prop_wire_parity.h"
 #include "coop/props/remote_prop.h"
 #include "ue_wrap/core/cached_obj_ref.h"
 #include "ue_wrap/core/game_thread.h"
@@ -28,13 +29,16 @@
 #include "ue_wrap/core/object_index.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/script_gate.h"
+#include "ue_wrap/engine/engine.h"
 #include "ue_wrap/engine/engine_attach.h"
+#include "ue_wrap/engine/engine_physics.h"
 #include "ue_wrap/facts/function_row.h"
 
 #include <atomic>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace coop::garbage_sync {
@@ -425,15 +429,34 @@ void QueueConnectBroadcastForSlot(int peerSlot) {
     if (!s || !s->running() || s->role() != coop::net::Role::Host) return;
     if (peerSlot < 1 || peerSlot >= coop::net::kMaxPeers) return;
     CollectHostGlued(g_hostGlued);
-    size_t sent = 0;
+    auto sendSnap = [&](uint32_t eid, void* actor) -> bool {
+        ue_wrap::FVector loc{};
+        ue_wrap::FRotator rot{};
+        if (!actor || !ue_wrap::engine::TryGetActorLocation(actor, loc) ||
+            !ue_wrap::engine::TryGetActorRotation(actor, rot)) return false;
+        coop::net::PropSnapPosPayload sp{};
+        sp.eid = eid;
+        sp.locX = loc.X; sp.locY = loc.Y; sp.locZ = loc.Z;
+        sp.rotPitch = rot.Pitch; sp.rotYaw = rot.Yaw; sp.rotRoll = rot.Roll;
+        sp.physFlags = SnapPhysics(actor, coop::prop_wire_parity::PhysFlagsOf(actor));
+        return s->SendReliableToSlot(peerSlot, coop::net::ReliableKind::PropSnapPos, &sp, sizeof(sp));
+    };
+    std::unordered_set<uint32_t> parents;
+    for (const auto& [childEid, containerEid] : g_hostGlued) parents.insert(containerEid);
+    size_t parentSnaps = 0, childSnaps = 0, sent = 0;
+    for (const uint32_t containerEid : parents) {
+        if (sendSnap(containerEid, coop::element::LivePropActor(containerEid))) ++parentSnaps;
+    }
     for (const auto& [childEid, containerEid] : g_hostGlued) {
+        if (sendSnap(childEid, coop::element::LivePropActor(childEid))) ++childSnaps;
         coop::net::OpenContainerGluePayload p{containerEid, childEid, 1};
         if (s->SendReliableToSlot(peerSlot, coop::net::ReliableKind::OpenContainerGlue, &p, sizeof(p))) {
             ++sent;
         }
     }
-    if (sent > 0) {
-        UE_LOGI("garbage_sync: connect replay -> slot %d sent %zu glued open-container child(ren)", peerSlot, sent);
+    if (sent > 0 || parentSnaps > 0 || childSnaps > 0) {
+        UE_LOGI("garbage_sync: connect replay -> slot %d sent %zu glued open-container child(ren) "
+                "(parentSnaps=%zu childSnaps=%zu)", peerSlot, sent, parentSnaps, childSnaps);
     }
 }
 
@@ -459,5 +482,31 @@ void OnDisconnect() {
 }
 
 size_t HostGluedCount() { return g_hostGlued.size(); }
+
+uint8_t SnapPhysics(void* actor, uint8_t flags) {
+    namespace pf = coop::net::propspawn_flags;
+    namespace E = ue_wrap::engine;
+    if (!(flags & pf::kLiveState) || !IsOpenContainerInstance(actor)) return flags;
+    void* root = E::RootComponentOf(actor);
+    if (!root || !E::IsPrimitiveComponent(root)) return flags;
+    const bool sim = E::IsComponentSimulatingPhysics(root);
+    return static_cast<uint8_t>((flags & ~pf::kSimulatePhysics) | kSnapRootKnown |
+                                (sim ? pf::kSimulatePhysics : 0));
+}
+
+void ApplySnapPhysics(void* actor, uint8_t flags) {
+    namespace pf = coop::net::propspawn_flags;
+    namespace E = ue_wrap::engine;
+    if (!(flags & kSnapRootKnown) || !(flags & pf::kLiveState) || !IsOpenContainerInstance(actor)) return;
+    const bool sim = (flags & pf::kSimulatePhysics) != 0;
+    if (sim) {
+        // Enabling simulation would detach a nested container from its parent.
+        void* parent = nullptr;
+        if ((flags & (pf::kStatic | pf::kFrozen | pf::kSleep)) ||
+            !E::GetAttachParentActor(actor, parent) || parent) return;
+    }
+    if (E::IsActorRootSimulatingPhysics(actor) != sim && !E::SetActorSimulatePhysics(actor, sim))
+        UE_LOGW("garbage_sync: could not restore container simulation to %d", sim);
+}
 
 }  // namespace coop::garbage_sync

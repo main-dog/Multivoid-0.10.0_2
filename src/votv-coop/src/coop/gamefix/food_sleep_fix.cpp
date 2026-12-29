@@ -25,7 +25,7 @@ UE_FACT_FN(kRowAddFood, "food_sleep_fix", L"mainPlayer_C", L"addFood", Declared)
 constexpr int kTag = 0x47584653;  // 'GXFS'
 
 // mainplayer_c.addfood on 0.10.0: the body that adds the sleep gain to its own parameter.
-BodyGuard g_guard{"food_sleep", 0x1ec64b62482f6cc9ull};
+BodyGuard g_guard{"food_sleep", 0x1ec64b62482f6cc9ull, 0xd57286bf383940c5ull};
 
 // The game clamps the sleep stat to this range where it writes it (addFood's own FClamp).
 constexpr float kSleepMin = 0.f;

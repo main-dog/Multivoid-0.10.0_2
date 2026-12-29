@@ -9,9 +9,8 @@
 //
 // What the drive channel carries: one queue of 16 rows per send and one send per net tick (60 Hz), so at most 960
 // rows a second whatever the number of props (80 B a row, 77 KB/s a client), shared in turn by every driven prop,
-// the hook lane's and a thrown prop's among them. A lifted prop sent about 8 rows a second in the two-peer run, so
-// about 120 props fill the queue and each gets its natural rate. A drive row cannot be closed from outside while
-// its prop moves, so a slot is held until the prop's gravity returns.
+// the hook lane's and a thrown prop's among them. The drive rotates the starting row and only reads poses on their
+// turn. A large lift can trade sample frequency for coverage without increasing the number of packets.
 
 #include "coop/world/agrav_sync.h"
 
@@ -52,8 +51,8 @@ namespace AE = ue_wrap::active_events;
 namespace P  = ue_wrap::profile;
 using Clock = std::chrono::steady_clock;
 
-// Props held on the drive at once: the channel's rows per second over a lifted prop's natural rate (above).
-constexpr size_t kMaxHeld = 128;
+// At capacity each prop gets roughly one turn per second at 60 Hz. The native rise is only 10 cm/s.
+constexpr size_t kMaxHeld = 1024;
 constexpr auto   kPollSpacing = std::chrono::milliseconds(200);
 constexpr size_t kScanSlice = 160;      // components whose gravity a poll reads besides the held ones
 constexpr size_t kClaimsPerPoll = 32;
@@ -76,6 +75,8 @@ struct Rec {
     bool              streamed = false;   // held at some point while lifted
     bool              restored = false;   // its gravity came back
     int               refused = 0;
+    uint8_t           generation = 0;
+    uint32_t          eid = 0;
 };
 std::vector<Rec>                  g_recs;
 std::unordered_map<void*, size_t> g_recOf;   // component -> index in g_recs
@@ -90,8 +91,9 @@ std::vector<ue_wrap::FVector> g_players;     // the live players' places at the 
 
 // The end of an event: the lifted props that were never streamed, handed to the drive in turn, nearest first.
 struct Correction {
-    void*   actor;
-    int32_t actorIdx;
+    ue_wrap::CachedObjRef actor;
+    unsigned attempts = 0;
+    Clock::time_point next{};
 };
 std::vector<Correction> g_queue;
 size_t   g_queueHead = 0;
@@ -99,6 +101,7 @@ double   g_allowance = 0.0;
 Clock::time_point g_lastCorrect{};
 struct Report {
     size_t lifted = 0, streamed = 0, corrected = 0, neverSent = 0, settled = 0;
+    size_t retired = 0, retries = 0, children = 0;
 };
 Report   g_report;
 bool     g_reportOpen = false;
@@ -197,16 +200,11 @@ float NearestD2(const ue_wrap::FVector& p) {
     return g_players.empty() ? 0.f : best;
 }
 
-void LetGo(const Rec& r) {
-    if (R::IsLiveByIndex(r.actor, r.actorIdx)) coop::prop_drive_host::Release(r.actor);
-}
-
-// Props whose gravity is back (or that are gone) are let go to coast to rest.
-void LetGoRestored() {
+// Keep supporting props driven while the rest of a stack falls onto them.
+void DropDestroyed() {
     for (Rec& r : g_recs) {
         if (!r.held) continue;
-        if (R::IsLiveByIndex(r.actor, r.actorIdx) && GravityOf(r.comp) == 0) continue;
-        LetGo(r);
+        if (R::IsLiveByIndex(r.actor, r.actorIdx)) continue;
         r.held = false;
         r.restored = true;
         --g_heldCount;
@@ -290,16 +288,21 @@ void Admit() {
         if (eid == coop::element::kInvalidId || eid == 0u) continue;  // not a prop the host has named (yet)
         coop::prop_drive_host::Claim(r.actor, "agrav");
         ++claims;
-        if (!coop::prop_drive_host::ContextOf(r.actor, static_cast<uint32_t>(eid)).open) {
+        const auto ctx = coop::prop_drive_host::ContextOf(r.actor, static_cast<uint32_t>(eid));
+        if (!ctx.open) {
             ++r.refused;   // the drive refused it: a hand holds it, or its class is not on the wire
             continue;
         }
+        r.generation = ctx.gen;
+        r.eid = static_cast<uint32_t>(eid);
         r.held = r.streamed = true;
         ++g_heldCount;
     }
 }
 
 void PrintReport() {
+    UE_LOGI("agrav_sync: %zu removed before correction, %zu deferred attempts, %zu parent-owned children",
+            g_report.retired, g_report.retries, g_report.children);
     UE_LOGI("agrav_sync: event over -- %zu lifted, %zu streamed while lifted, %zu corrected at the end, %zu never sent "
             "(%zu more ended where they were seen)", g_report.lifted, g_report.streamed, g_report.corrected,
             g_report.neverSent, g_report.settled);
@@ -311,8 +314,19 @@ void PrintReport() {
 // the drive, nearest to a player first. A streamed prop ended by the drive's own rest rule at its final pose.
 void EndEvent() {
     if (!g_active) return;
-    for (const Rec& r : g_recs)
-        if (r.held) LetGo(r);
+    std::vector<std::pair<float, size_t>> landing;
+    for (size_t i = 0; i < g_recs.size(); ++i) {
+        const Rec& r = g_recs[i];
+        if (!r.held || !R::IsLiveByIndex(r.actor, r.actorIdx)) continue;
+        ue_wrap::FVector p{};
+        landing.emplace_back(LocationOf(r.actor,p) && std::isfinite(p.Z) ? p.Z : FLT_MAX, i);
+    }
+    std::sort(landing.begin(),landing.end());
+    // Give the pile three seconds to settle and spread reliable end edges over time.
+    for (size_t rank = 0; rank < landing.size(); ++rank) {
+        const Rec& r = g_recs[landing[rank].second];
+        coop::prop_drive_host::ReleaseLifted(r.actor, r.eid, r.generation, 3000u + static_cast<uint32_t>(rank)*20u);
+    }
     ReadPlayers();
     std::vector<std::pair<float, Correction>> due;
     for (const Rec& r : g_recs) {
@@ -323,11 +337,12 @@ void EndEvent() {
         }
         ue_wrap::FVector loc{};
         ue_wrap::FRotator rot{};
-        if (!R::IsLiveByIndex(r.actor, r.actorIdx) || !PoseOf(r.actor, loc, rot)) {
-            ++g_report.neverSent;
+        if (!R::IsLiveByIndex(r.actor, r.actorIdx)) {
+            ++g_report.retired;
             continue;
         }
-        if (r.pose0Ok && std::fabs(loc.X - r.loc0.X) <= kSettledCm && std::fabs(loc.Y - r.loc0.Y) <= kSettledCm &&
+        const bool hasPose = PoseOf(r.actor, loc, rot);
+        if (hasPose && r.pose0Ok && std::fabs(loc.X - r.loc0.X) <= kSettledCm && std::fabs(loc.Y - r.loc0.Y) <= kSettledCm &&
             std::fabs(loc.Z - r.loc0.Z) <= kSettledCm &&
             std::fabs(ue_wrap::NormalizeAxis(rot.Pitch - r.rot0.Pitch)) <= kSettledDeg &&
             std::fabs(ue_wrap::NormalizeAxis(rot.Yaw - r.rot0.Yaw)) <= kSettledDeg &&
@@ -335,7 +350,9 @@ void EndEvent() {
             ++g_report.settled;
             continue;
         }
-        due.push_back({NearestD2(loc), Correction{r.actor, r.actorIdx}});
+        Correction correction{};
+        correction.actor.Set(r.actor);
+        due.emplace_back(hasPose ? NearestD2(loc) : FLT_MAX, correction);
     }
     std::sort(due.begin(), due.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     if (g_queueHead >= g_queue.size()) {
@@ -369,18 +386,38 @@ void RunCorrections() {
                              g_allowance + std::chrono::duration<double>(now - g_lastCorrect).count() * kCorrectPerSecond);
     g_lastCorrect = now;
     while (g_allowance >= 1.0 && g_queueHead < g_queue.size()) {
-        const Correction c = g_queue[g_queueHead++];
+        if (g_queue[g_queueHead].next > now) break;
+        Correction c = g_queue[g_queueHead++];
         g_allowance -= 1.0;
-        const coop::element::ElementId eid = R::IsLiveByIndex(c.actor, c.actorIdx)
-                                                 ? coop::prop_element_tracker::GetPropElementIdForActor(c.actor)
-                                                 : coop::element::kInvalidId;
-        if (eid == coop::element::kInvalidId || eid == 0u) {
-            ++g_report.neverSent;
+        void* actor = c.actor.Get();
+        if (!actor) {
+            ++g_report.retired;
             continue;
         }
-        coop::prop_drive_host::Coast(c.actor, "agrav end");
-        if (coop::prop_drive_host::ContextOf(c.actor, static_cast<uint32_t>(eid)).open) ++g_report.corrected;
-        else                                                                              ++g_report.neverSent;
+        const auto eid = coop::prop_element_tracker::GetPropElementIdForActor(actor);
+        // ChildActorComponent owns its actor on each peer. Its key is local, never a drive target.
+        if ((eid == coop::element::kInvalidId || !eid) && E::IsChildActor(actor)) {
+            ++g_report.children;
+            continue;
+        }
+        if (eid != coop::element::kInvalidId && eid && !coop::prop_drive_host::InAHand(actor)) {
+            coop::prop_drive_host::Coast(actor, "agrav end");
+            if (coop::prop_drive_host::ContextOf(actor, static_cast<uint32_t>(eid)).open) {
+                ++g_report.corrected;
+                continue;
+            }
+        }
+        // A just-released prop can still be in the hand lane or waiting for its
+        // element. Retry at the back of the paced queue, never busy-loop here.
+        if (++c.attempts < 4) {
+            c.next = now + std::chrono::milliseconds(500 * c.attempts);
+            g_queue.push_back(c);
+            ++g_report.retries;
+        } else {
+            ++g_report.neverSent;
+            UE_LOGW("agrav_sync: correction unavailable class=%ls eid=%u held=%d",
+                    R::ClassNameOf(actor).c_str(), static_cast<unsigned>(eid), coop::prop_drive_host::InAHand(actor));
+        }
     }
 }
 
@@ -406,8 +443,8 @@ void Tick(coop::net::Session* s) {
     }
     if (g_offComps < 0) return;
     const auto* comps = reinterpret_cast<const RawPtrArray*>(static_cast<const uint8_t*>(trigger) + g_offComps);
-    if (!comps->data || comps->num <= 0 || comps->num > 100000) return;
-    LetGoRestored();
+    if (!comps->data || comps->num <= 0 || comps->num > comps->max || comps->num > 100000) return;
+    DropDestroyed();
     ScanSlice(*comps);
     ReadPlayers();
     if (now >= g_nextCut) {

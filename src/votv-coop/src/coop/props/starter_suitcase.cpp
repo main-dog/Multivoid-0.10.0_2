@@ -72,7 +72,7 @@ bool Give(int slot) {
     if (!puppet || !puppet->valid() || !puppet->HasPose() || !puppet->TryGetLocation(at)) return false;
     void* gamemode = ue_wrap::world_singleton::Gamemode();
     if (!gamemode) return false;
-    void* spawnFn = gamemode ? R::FindFunction(R::ClassOf(gamemode), L"spawnPropThroughGamemode") : nullptr;
+    void* spawnFn = gamemode ? R::FindDispatchFunctionCached(R::ClassOf(gamemode), L"spawnPropThroughGamemode") : nullptr;
     void* cls = SuitcaseClass();
     if (!spawnFn || !cls) return false;
     // Beside the player: to their right, left, front or back, the first of those a line from them reaches

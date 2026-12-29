@@ -2,11 +2,13 @@
 
 #include "coop/world/bed_event_gate.h"
 
+#include "coop/net/protocol.h"
 #include "coop/net/session.h"
 #include "coop/props/prop_drive_host.h"  // Coast: the host's moved bed streams to every peer
 
 #include "ue_wrap/core/cached_obj_ref.h"
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/core/object_index.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/script_gate.h"
 #include "ue_wrap/facts/function_row.h"
@@ -14,6 +16,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 
 namespace coop::bed_event_gate {
 namespace {
@@ -89,6 +92,34 @@ void Install(coop::net::Session* session) {
     if (g_watched.exchange(true, std::memory_order_acq_rel)) return;
     if (!SG::WatchName(kRowWoken, kTagWoken, &OnWokenPre, &OnWokenPost))
         UE_LOGE("bed_event_gate: the watch on bedEvent_C::woken did not register -- a client's bedEvent moves its own bed");
+}
+
+void QueueConnectBroadcastForSlot(int peerSlot) {
+    auto* s = RunningAs(coop::net::Role::Host);
+    if (!s || peerSlot <= 0 || peerSlot >= static_cast<int>(coop::net::kMaxPeers)) return;
+    auto checkAndSend = [&](const wchar_t* clsName, const char* rowName) {
+        void* cls = ue_wrap::object_index::ClassByName(clsName);
+        if (!cls) return;
+        bool found = false;
+        ue_wrap::object_index::ForEachInstance(cls, [](void* ctx, void* obj, int32_t) {
+            if (!obj || !R::IsLive(obj) || R::NameStartsWith(R::NameOf(obj), L"Default__")) return;
+            *static_cast<bool*>(ctx) = true;
+        }, &found);
+        if (!found) return;
+        coop::net::EventFirePayload p{};
+        p.dispatch = 0;  // FireKind::RunEvent
+        const size_t n = std::strlen(rowName);
+        std::memcpy(p.name, rowName, n < sizeof(p.name) ? n : sizeof(p.name) - 1);
+        s->SendReliableToSlot(peerSlot, coop::net::ReliableKind::EventFire, &p, sizeof(p));
+        UE_LOGI("bed_event_gate: late-join replay '%s' -> slot %d", rowName, peerSlot);
+    };
+    checkAndSend(L"bedEvent_C", "bedEvent");
+    checkAndSend(L"event_arirTreehouseSleep_C", "treehouseSleep");
+}
+
+void OnDisconnect() {
+    g_heldBed.Reset();
+    g_heldFrom = nullptr;
 }
 
 }  // namespace coop::bed_event_gate

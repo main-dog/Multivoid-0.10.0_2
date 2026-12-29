@@ -338,7 +338,7 @@ namespace detail {
 // Registration under the mutex: an idempotent re-register re-enables the same slot; a new pair
 // takes the first empty slot of the probe chain. `enabled` false keeps an entry for a later re-register
 // without firing it. Returns false when the chain is full.
-bool Register(Entry* table, std::atomic<int>& count, int& keyed, std::uint64_t key, int tag,
+Entry* Register(Entry* table, std::atomic<int>& count, int& keyed, std::uint64_t key, int tag,
               PreFn pre, PostFn post, const wchar_t* name, const wchar_t* className,
               std::uint64_t classKey, bool resolved, bool enabled, bool unjudged) {
     for (int i = SlotOf(key), n = 0; n < kSlots; ++n, i = (i + 1) & (kSlots - 1)) {
@@ -350,10 +350,10 @@ bool Register(Entry* table, std::atomic<int>& count, int& keyed, std::uint64_t k
             e.className == className && !e.dead.load(std::memory_order_relaxed)) {
             if (enabled && !e.enabled.exchange(true, std::memory_order_release))
                 count.fetch_add(1, std::memory_order_release);
-            return true;
+            return &e;
         }
         if (k != 0) continue;
-        if (keyed >= kMaxKeyed) return false;
+        if (keyed >= kMaxKeyed) return nullptr;
         e.tag = tag; e.pre = pre; e.post = post; e.name = name;
         e.className = className; e.classKey = classKey;
         e.resolved.store(resolved, std::memory_order_relaxed);
@@ -363,9 +363,9 @@ bool Register(Entry* table, std::atomic<int>& count, int& keyed, std::uint64_t k
         ++keyed;
         if (enabled) count.fetch_add(1, std::memory_order_release);
         if (unjudged) g_unjudged.fetch_add(1, std::memory_order_relaxed);
-        return true;
+        return &e;
     }
-    return false;
+    return nullptr;
 }
 
 bool Retire(Entry* table, std::atomic<int>& count, std::uint64_t key, int tag, PreFn pre,

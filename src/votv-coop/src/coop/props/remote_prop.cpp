@@ -129,6 +129,7 @@ void Tick(coop::net::Session& session) {
                 }
                 if (drive.actor) ResetDriveState(drive);
                 ResolveAndStartDrive(slot, pose);
+                coop::prop_drive_stream::CancelLanding(drive.LiveActor());
             }
             if (drive.actor && LocalDragsDoor(drive.LiveActor(), slot, pose.holdGen)) {   // a drag began mid-stream
                 coop::prop_park::Unpark(drive.LiveActor(), drive.mesh, /*rootSimulates=*/true);
@@ -290,7 +291,8 @@ void OnRelease(int senderSlot, const coop::net::PropReleasePayload& payload, voi
     // closes its own hold, clears its own drive and moves nothing. This slot's drive left the copy
     // kinematic, which this peer's own grab cannot hold, so a grab here gets its body back.
     const bool localGrab = propActor && localPlayer && ue_wrap::engine::IsMainPlayerGrabbing(localPlayer, propActor);
-    const bool otherOwner = propActor && (IsActorDrivenByOtherThan(propActor, releasedSlot) ||
+    const bool otherOwner = propActor && (coop::prop_hold_claim::IsNailed(propActor) ||
+                                          IsActorDrivenByOtherThan(propActor, releasedSlot) ||
                                           coop::prop_drive_stream::IsParked(propActor));
     if (localGrab || otherOwner) {
         UE_LOGI("remote_prop: RELEASE of hold %u for %p, which %s has now -- nothing to apply",
@@ -307,6 +309,7 @@ void OnRelease(int senderSlot, const coop::net::PropReleasePayload& payload, voi
     // The release writes the copy's pose and physics below: a client that syncs the prop loses it first, as to a host
     // verb. A no-op off the host and for a prop with no client row.
     if (propActor) coop::prop_drive_host::OverrideClientSyncer(propActor, "client release");
+    coop::prop_drive_stream::CancelLanding(propActor);
     // A wall-attachable already stuck here was stuck by its stick, which arrived first on the same lane,
     // and the component's own re-trace placed it; read before the converge below, which freezes a
     // copy whose stick did not land here and must not be taken for one.

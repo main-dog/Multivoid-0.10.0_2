@@ -31,6 +31,7 @@ inline bool IsAllowedSpillClass(std::wstring_view cls) {
         L"grime_coffee_C", L"grime_gasoline_C", L"grime_oil_C",
         L"grime_beer_C", L"grime_wine_C", L"grime_blood_C",
         L"grime_blood2_C", L"grime_blood2_drip_C",
+        L"grime_poo_C",  // B16.5 (RAW-452): prop_poo_C impact/step splat
     };
     for (auto allowed : liquids) if (cls == allowed) return true;
     return false;

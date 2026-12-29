@@ -1,0 +1,3194 @@
+# Russian translation for Multivoid.
+# Generated from multivoid.pot for Block B14 (RAW-008).
+msgid ""
+msgstr ""
+"Project-Id-Version: Multivoid\n"
+"Language: ru\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: src/ui/voice_panel.cpp
+#, c-format
+msgid "%.0f cm"
+msgstr "%.0f см"
+
+#: src/ui/loading_screen.cpp
+#, c-format
+msgid "%1$.1f / %2$.1f MB"
+msgstr "%1$.1f / %2$.1f МБ"
+
+#: src/ui/cheat_items_pane.cpp
+#, c-format
+msgid "%1$d of %2$d items"
+msgstr "%1$d из %2$d предм."
+
+#: src/ui/cheat_events_pane.cpp
+#, c-format
+msgid "%1$s  |  %2$s"
+msgstr "%1$s  |  %2$s"
+
+#: src/ui/cheat_events_pane.cpp
+#, c-format
+msgid ""
+"%1$s  |  %2$s\n"
+"Can wreck a save: Ctrl+click to trigger."
+msgstr ""
+"%1$s  |  %2$s\n"
+"Может сломать сохранение: Ctrl+клик для запуска."
+
+#: src/ui/bug_report_pane.cpp
+#, c-format
+msgid "%1$s (%2$llu KB)"
+msgstr "%1$s (%2$llu КБ)"
+
+#: src/ui/bug_report_pane.cpp
+#, c-format
+msgid "%1$s (last %2$llu KB of %3$llu KB)"
+msgstr "%1$s (последние %2$llu КБ из %3$llu КБ)"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "%1$s -- UPDATE AVAILABLE: %2$s"
+msgstr "%1$s -- ДОСТУПНО ОБНОВЛЕНИЕ: %2$s"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "%1$s -- a build for your game: %2$s"
+msgstr "%1$s -- сборка для вашей игры: %2$s"
+
+#: src/ui/bug_report_pane.cpp
+#, c-format
+msgid "%1$s -- left out: %2$s"
+msgstr "%1$s -- исключено: %2$s"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "%1$s -- newest: %2$s, for VOTV %3$s"
+msgstr "%1$s -- новейшая: %2$s, для VOTV %3$s"
+
+#: src/ui/config_review_panel.cpp
+#, c-format
+msgid "%1$s = '%2$s' (%3$s) -- %4$s; not in use, %5$s overrides it."
+msgstr "%1$s = '%2$s' (%3$s) -- %4$s; не используется, перекрыто %5$s."
+
+#: src/ui/config_review_panel.cpp
+#, c-format
+msgid "%1$s = '%2$s' (%3$s) -- %4$s; nothing it governs starts until it is fixed."
+msgstr "%1$s = '%2$s' (%3$s) -- %4$s; связанная функция не запустится до исправления."
+
+#: src/ui/config_review_panel.cpp
+#, c-format
+msgid "%1$s = '%2$s' (%3$s) -- %4$s; the built-in default is used."
+msgstr "%1$s = '%2$s' (%3$s) -- %4$s; используется значение по умолчанию."
+
+#: src/ui/config_review_panel.cpp
+#, c-format
+msgid "%1$s = '%2$s' -- not a known setting (typo, or a retired key)."
+msgstr "%1$s = '%2$s' -- неизвестный параметр (опечатка или устаревший ключ)."
+
+#: src/coop/cheats/cheat_request.cpp
+#, c-format
+msgid "%1$s added %2$d points"
+msgstr "%1$s добавил %2$d очк."
+
+#: src/ui/config_review_panel.cpp
+#, c-format
+msgid "%1$s appears %2$llu time with different values; the FIRST line (line %3$d) wins. Pick which one to keep:"
+msgid_plural "%1$s appears %2$llu times with different values; the FIRST line (line %3$d) wins. Pick which one to keep:"
+msgstr[0] "%1$s встречается %2$llu раз с разными значениями; действует ПЕРВАЯ строка (строка %3$d). Выберите, какую оставить:"
+msgstr[1] "%1$s встречается %2$llu раза с разными значениями; действует ПЕРВАЯ строка (строка %3$d). Выберите, какую оставить:"
+msgstr[2] "%1$s встречается %2$llu раз с разными значениями; действует ПЕРВАЯ строка (строка %3$d). Выберите, какую оставить:"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s caught signal '%2$s'"
+msgstr "%1$s поймал сигнал '%2$s'"
+
+#: src/coop/session/player_handshake_prefs.cpp
+#, c-format
+msgid "%1$s changed skin to %2$s"
+msgstr "%1$s сменил скин на %2$s"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not confirm the game was saved"
+msgstr "%1$s не смог подтвердить сохранение игры"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not order: an item was not in the host's store"
+msgstr "%1$s не смог заказать: предмета нет в магазине хоста"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not order: the delivery could not be placed"
+msgstr "%1$s не смог заказать: не удалось разместить доставку"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not order: the host could not read its store"
+msgstr "%1$s не смог заказать: хост не смог прочитать магазин"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not order: the host refused it"
+msgstr "%1$s не смог заказать: хост отклонил заказ"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not order: there were not enough credits"
+msgstr "%1$s не смог заказать: недостаточно кредитов"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not order: too many items in one order"
+msgstr "%1$s не смог заказать: слишком много предметов в одном заказе"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not sell that"
+msgstr "%1$s не смог продать это"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not sell that: it was already sold"
+msgstr "%1$s не смог продать это: уже продано"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not sell that: no coin gun exists in the host's world"
+msgstr "%1$s не смог продать это: в мире хоста нет монетной пушки"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not sell that: the host does not have it"
+msgstr "%1$s не смог продать это: у хоста нет этого предмета"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not sell that: the host does not see you next to it"
+msgstr "%1$s не смог продать это: хост не видит вас рядом с предметом"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not sell that: the host hit an internal error"
+msgstr "%1$s не смог продать это: внутренняя ошибка хоста"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s could not sell that: the host's store will not take it"
+msgstr "%1$s не смог продать это: магазин хоста это не принимает"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s deleted an email: %2$s"
+msgstr "%1$s удалил письмо: %2$s"
+
+#: src/coop/player/sleep_sync.cpp
+#, c-format
+msgid "%1$s is asleep -- the world runs faster"
+msgstr "%1$s спит -- время идет быстрее"
+
+#: src/coop/session/player_handshake.cpp
+#, c-format
+msgid "%1$s is connecting to the game..."
+msgstr "%1$s подключается к игре..."
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s is using %2$s"
+msgstr "%1$s использует %2$s"
+
+#: src/coop/session/player_handshake.cpp
+#, c-format
+msgid "%1$s joined the game"
+msgstr "%1$s вошел в игру"
+
+#: src/coop/dispatch/event_feed.cpp
+#, c-format
+msgid "%1$s left the game"
+msgstr "%1$s вышел из игры"
+
+#: src/coop/cheats/cheat_request.cpp
+#, c-format
+msgid "%1$s removed %2$d points"
+msgstr "%1$s убрал %2$d очк."
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s saved the game"
+msgstr "%1$s сохранил игру"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s sold it for %2$lld point (the host's price)"
+msgid_plural "%1$s sold it for %2$lld points (the host's price)"
+msgstr[0] "%1$s продал это за %2$lld очко (цена хоста)"
+msgstr[1] "%1$s продал это за %2$lld очка (цена хоста)"
+msgstr[2] "%1$s продал это за %2$lld очков (цена хоста)"
+
+#: src/coop/cheats/cheat_request.cpp
+#, c-format
+msgid "%1$s spawned %2$d x %3$s"
+msgstr "%1$s создал %2$d x %3$s"
+
+#: src/coop/comms/peer_action_feed.cpp
+#, c-format
+msgid "%1$s tried to save the game, but it cannot be saved during an event"
+msgstr "%1$s попытался сохранить игру, но во время события сохранять нельзя"
+
+#: src/coop/cheats/cheat_request.cpp
+#, c-format
+msgid "%1$s triggered the event %2$s"
+msgstr "%1$s запустил событие %2$s"
+
+#: src/coop/session/player_handshake_version.cpp
+#, c-format
+msgid "%1$s was turned away: Game version mismatch: server plays VOTV %2$s, client has VOTV %3$s. [%4$s]"
+msgstr "%1$s отклонен: несовпадение версии игры: сервер на VOTV %2$s, у клиента VOTV %3$s. [%4$s]"
+
+#: src/coop/session/player_handshake_version.cpp
+#, c-format
+msgid "%1$s was turned away: malformed join (version field missing) [%2$s]"
+msgstr "%1$s отклонен: некорректный запрос входа (нет поля версии) [%2$s]"
+
+#: src/coop/session/player_handshake_version.cpp
+#, c-format
+msgid "%1$s was turned away: official build %2$s [%3$s]"
+msgstr "%1$s отклонен: официальная сборка %2$s [%3$s]"
+
+#: src/coop/session/player_handshake_version.cpp
+#, c-format
+msgid "%1$s was turned away: unofficial build %2$s [%3$s]"
+msgstr "%1$s отклонен: неофициальная сборка %2$s [%3$s]"
+
+#: src/ui/loading_screen.cpp
+#, c-format
+msgid "%1$u / %2$u objects"
+msgstr "%1$u / %2$u объектов"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "%d LAN"
+msgstr "%d LAN"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "%d direct"
+msgstr "%d напрямую"
+
+#: src/ui/cheat_items_pane.cpp
+#, c-format
+msgid "%d items"
+msgstr "%d предм."
+
+#: src/ui/scoreboard.cpp
+#, c-format
+msgid "%d online"
+msgstr "%d в сети"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "%d relayed"
+msgstr "%d через релей"
+
+#: src/ui/world_rules_panel.cpp
+#, c-format
+msgid "%llu rule in force differs from the rules saved with this world."
+msgid_plural "%llu rules in force differ from the rules saved with this world."
+msgstr[0] "%llu действующее правило отличается от сохраненных в этом мире."
+msgstr[1] "%llu действующих правила отличаются от сохраненных в этом мире."
+msgstr[2] "%llu действующих правил отличаются от сохраненных в этом мире."
+
+#: src/ui/loading_screen.cpp
+#, c-format
+msgid "%llu s in this step"
+msgstr "%llu с на этом шаге"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "%llu server"
+msgid_plural "%llu servers"
+msgstr[0] "%llu сервер"
+msgstr[1] "%llu сервера"
+msgstr[2] "%llu серверов"
+
+#: src/ui/bug_report_pane.cpp
+#, c-format
+msgid "%s (without passwords)"
+msgstr "%s (без паролей)"
+
+#: src/ui/cheat_player_picker.cpp
+#, c-format
+msgid "%s (you)"
+msgstr "%s (вы)"
+
+#: src/ui/cheat_items_pane.cpp
+msgid "(Q closes it too)"
+msgstr "(Q тоже закрывает)"
+
+#: src/ui/player_tools_pane.cpp
+msgid "(Unstuck lifts you 1.5 m straight up)"
+msgstr "(Антизастревание поднимает вас на 1.5 м вверх)"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "(food, sleep and health)"
+msgstr "(еда, сон и здоровье)"
+
+#: src/ui/scoreboard.cpp
+msgid "(hidden -- friends join by invite/IP)"
+msgstr "(скрыт -- друзья входят по приглашению/IP)"
+
+#: src/ui/cheat_entities_pane.cpp
+msgid "(it goes for that player, not for you)"
+msgstr "(идет к тому игроку, а не к вам)"
+
+#: src/ui/cheat_entities_pane.cpp
+msgid "(it stalks you; the other players see a harmless copy)"
+msgstr "(преследует вас; остальные видят безобидную копию)"
+
+#: src/ui/cheat_entities_pane.cpp
+msgid "(its beam and blast run on the host)"
+msgstr "(луч и взрыв выполняются на хосте)"
+
+#: src/ui/server_browser_panels.cpp
+msgid "(locked)"
+msgstr "(заблокировано)"
+
+#: src/ui/world_rules_panel.cpp
+msgid "(no description)"
+msgstr "(нет описания)"
+
+#: src/ui/admin_panel.cpp
+msgid "(no nick)"
+msgstr "(без ника)"
+
+#: src/ui/skins_panel.cpp
+msgid "(no preview)"
+msgstr "(нет превью)"
+
+#: src/ui/scoreboard.cpp
+msgid "(others can find your game)"
+msgstr "(другие могут найти вашу игру)"
+
+#: src/ui/voice_panel.cpp
+msgid "(system default)"
+msgstr "(системный)"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "(the clients follow)"
+msgstr "(клиенты следуют)"
+
+#: src/ui/server_browser_panels.cpp
+msgid "(unnamed)"
+msgstr "(без названия)"
+
+#: src/ui/scoreboard.cpp
+msgid "(you)"
+msgstr "(вы)"
+
+#: src/ui/server_browser_rows.cpp
+msgid "(your server)"
+msgstr "(ваш сервер)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "2nd Victor server break"
+msgstr "2-я поломка сервера Victor"
+
+#: src/ui/net_stats_panel.cpp
+msgid ""
+"A compact live panel in the top-right corner: receive/send rate right\n"
+"now (wire-level, includes protocol overhead), total downloaded/uploaded\n"
+"this session, packets/s, peers + ping, and a 60 s rate graph.\n"
+"Works for host and clients. Saved to multivoid.ini (ui.netstats)."
+msgstr ""
+"Компактная панель в правом верхнем углу: скорость приема/отправки\n"
+"сейчас (с учетом накладных расходов протокола), всего скачано/отправлено\n"
+"за сессию, пакетов/с, пиры + пинг и график за 60 с.\n"
+"Работает у хоста и клиентов. Сохраняется в multivoid.ini (ui.netstats)."
+
+#: src/ui/loading_screen.cpp
+msgid "A new game can take a moment to load"
+msgstr "Новая игра может загружаться некоторое время"
+
+#: src/coop/net/end_reason.cpp
+msgid "A newer connection with your identity replaced this one."
+msgstr "Более новое подключение с вашей личностью заменило это."
+
+#: src/ui/skins_panel.cpp
+msgid "A pak that carries no skin (another mod's) is dropped from this list once the game has been asked -- it is not a skin."
+msgstr "Pak-файл без скина (от другого мода) убирается из списка после проверки игрой -- это не скин."
+
+#: src/coop/session/player_handshake_version.cpp
+msgid "A player"
+msgstr "Игрок"
+
+#: src/coop/net/end_reason.cpp
+msgid "A proof arrived before a hello."
+msgstr "Подтверждение пришло до приветствия."
+
+#: src/coop/net/end_reason.cpp
+msgid "A second hello arrived on one connection."
+msgstr "На одном соединении пришло второе приветствие."
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ATV boobytrap (car.trap = true)"
+msgstr "Ловушка на квадроцикле (car.trap = true)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ATV teleport"
+msgstr "Телепорт квадроцикла"
+
+#: src/ui/admin_panel.cpp
+msgid "Actions"
+msgstr "Действия"
+
+#: src/ui/voice_panel.cpp
+msgid "Activation"
+msgstr "Активация"
+
+#: src/ui/cheat_economy_pane.cpp
+msgid "Add"
+msgstr "Добавить"
+
+#: src/ui/cheat_economy_pane.cpp
+msgid "Add points"
+msgstr "Добавить очки"
+
+#: src/ui/dev_menu.cpp
+msgid "Administration"
+msgstr "Администрирование"
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Allow other builds"
+msgstr "Разрешить другие сборки"
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Allow skin change notifications in chat."
+msgstr "Разрешить сообщения о смене скина в чате."
+
+#: src/ui/admin_panel.cpp src/ui/scoreboard.cpp
+msgid "Also refuse their address"
+msgstr "Также отклонять их адрес"
+
+#: src/ui/admin_panel.cpp src/ui/scoreboard.cpp
+msgid "Also refuses anyone connecting from the same address -- people who share their router or their provider's address are refused too. It only works on a direct connection: a player who comes through a relay is refused by their identity alone."
+msgstr "Также отклоняет всех, кто подключается с того же адреса -- включая людей за тем же роутером или адресом провайдера. Работает только при прямом подключении: игроки через релей блокируются только по идентификатору."
+
+#: src/ui/cheat_economy_pane.cpp
+msgid "Amount"
+msgstr "Количество"
+
+#: src/ui/cheat_events_pane.cpp
+msgid "An event with a level volume only arms it: walk in, or press NOW! to complete it. Red events can wreck a save: Ctrl+click."
+msgstr "Событие с триггер-зоной только взводится: войдите в нее или нажмите СЕЙЧАС!, чтобы завершить. Красные события могут сломать сохранение: Ctrl+клик."
+
+#: src/coop/props/container_act_request.cpp src/coop/props/prop_act_request.cpp
+msgid "Another player is using that item."
+msgstr "Другой игрок использует этот предмет."
+
+#: src/ui/dev_menu.cpp
+msgid "Apply"
+msgstr "Применить"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "Ariral"
+msgstr "Арирал"
+
+#: src/ui/dev_menu.cpp
+msgid "As a client you see only what the host allows you."
+msgstr "Как клиент вы видите только то, что разрешил хост."
+
+#: src/coop/cheats/cheat_request.cpp
+msgid "Asked the host..."
+msgstr "Запрос отправлен хосту..."
+
+#: src/coop/dev/event_trigger.cpp
+msgid "BLACK fog + eyer_C ghosts (mainGamemode)"
+msgstr "ЧЕРНЫЙ туман + призраки eyer_C (mainGamemode)"
+
+#: src/ui/scoreboard.cpp
+msgid "Ban (permanent)"
+msgstr "Бан (навсегда)"
+
+#: src/ui/admin_panel.cpp
+msgid "Ban player"
+msgstr "Забанить игрока"
+
+#: src/ui/admin_panel.cpp
+msgid "Banned"
+msgstr "Забанен"
+
+#: src/ui/voice_panel.cpp
+msgid "Bind key"
+msgstr "Назначить клавишу"
+
+#: src/ui/config_review_panel.cpp
+msgid "Body skin not saved"
+msgstr "Скин тела не сохранен"
+
+#: src/ui/end_reason_dialog.cpp
+msgid "COULD NOT CONNECT"
+msgstr "НЕ УДАЛОСЬ ПОДКЛЮЧИТЬСЯ"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "Cannot reach the %s server list. Check your connection."
+msgstr "Нет связи со списком серверов %s. Проверьте подключение."
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "Cannot reach the %s server list. Try another list above, or check your connection."
+msgstr "Нет связи со списком серверов %s. Выберите другой список выше или проверьте подключение."
+
+#: src/ui/server_browser_actions.cpp
+msgid "Change name"
+msgstr "Сменить имя"
+
+#: src/ui/dev_menu.cpp src/ui/fonts.cpp
+msgid "Chat"
+msgstr "Чат"
+
+#: src/coop/comms/chat_sync.cpp
+msgid "Chat: message queued (sending too fast)."
+msgstr "Чат: сообщение в очереди (слишком частая отправка)."
+
+#: src/coop/comms/chat_sync.cpp
+msgid "Chat: queue full, wait a moment before sending more."
+msgstr "Чат: очередь полна, подождите перед отправкой."
+
+#: src/ui/player_tools_pane.cpp
+msgid "Cheats"
+msgstr "Читы"
+
+#: src/ui/game_build_dialog.cpp
+msgid "Check for an update"
+msgstr "Проверить обновление"
+
+#: src/ui/world_rules_panel.cpp
+msgid "Click on the name of the rule to see its description."
+msgstr "Нажмите на название правила, чтобы увидеть описание."
+
+#: src/ui/scoreboard.cpp
+msgid "Click to mute your mic"
+msgstr "Нажмите, чтобы выключить микрофон"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "Clock"
+msgstr "Часы"
+
+#: src/ui/cheat_items_pane.cpp
+msgid "Close it"
+msgstr "Закрыть"
+
+#: src/ui/end_reason_dialog.cpp
+#, c-format
+msgid "Code %s -- include it in a bug report"
+msgstr "Код %s -- укажите его в отчете об ошибке"
+
+#: src/ui/dev_menu.cpp
+msgid ""
+"Colors your nick everywhere it shows -- nameplate, chat, player list --\n"
+"on every peer's screen. Synced live and to late joiners; persists."
+msgstr ""
+"Окрашивает ваш ник везде -- на табличке, в чате, в списке игроков --\n"
+"на экране каждого участника. Синхронизируется сразу и для новых; сохраняется."
+
+#: src/ui/scoreboard.cpp
+msgid "Confirm ban"
+msgstr "Подтвердить бан"
+
+#: src/coop/session/player_handshake.cpp
+#, c-format
+msgid "Connecting to %1$s's game..."
+msgstr "Подключение к игре %1$s..."
+
+#: src/ui/loading_screen.cpp
+#, c-format
+msgid "Connecting to %s"
+msgstr "Подключение к %s"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "Connection: %s"
+msgstr "Подключение: %s"
+
+#: src/ui/console.cpp
+msgid "Console"
+msgstr "Консоль"
+
+#: src/ui/bug_report_pane.cpp
+msgid "Contact (optional, e.g. a Discord name)"
+msgstr "Контакт (необязательно, например имя в Discord)"
+
+#: src/ui/game_build_dialog.cpp
+msgid "Continue anyway"
+msgstr "Все равно продолжить"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "Cosmetic"
+msgstr "Косметика"
+
+#: src/ui/dev_menu.cpp
+msgid "Cosmetics"
+msgstr "Косметика"
+
+#: src/coop/net/end_reason.cpp
+msgid "Could not compute the password proof on this machine."
+msgstr "Не удалось вычислить подтверждение пароля на этом устройстве."
+
+#: src/ui/browser_input_screens.cpp
+msgid "Could not connect to that address -- check it, or another action is already in flight."
+msgstr "Не удалось подключиться по этому адресу -- проверьте его, или уже выполняется другое действие."
+
+#: src/coop/bug_report/report_bundle.cpp
+msgid "Could not find the log."
+msgstr "Не удалось найти журнал."
+
+#: src/coop/net/end_reason.cpp
+msgid "Could not reach the server list."
+msgstr "Не удалось получить список серверов."
+
+#: src/coop/bug_report/report_bundle.cpp
+msgid "Could not read the log."
+msgstr "Не удалось прочитать журнал."
+
+#: src/ui/config_review_panel.cpp
+msgid "Could not rewrite multivoid.ini (it is missing, or the write failed) -- nothing was changed."
+msgstr "Не удалось перезаписать multivoid.ini (файл отсутствует или ошибка записи) -- ничего не изменено."
+
+#: src/ui/config_review_panel.cpp
+msgid "Could not rewrite multivoid.ini (locked or failing) -- nothing was changed. Close whatever holds the file and press Tidy up again."
+msgstr "Не удалось перезаписать multivoid.ini (заблокирован или ошибка) -- ничего не изменено. Закройте программу, занявшую файл, и снова нажмите Навести порядок."
+
+#: src/ui/config_review_panel.cpp
+msgid "Could not rewrite multivoid.ini: it holds a zero byte or a UTF-16 byte-order mark -- nothing was changed. Save it again as UTF-8 and press Tidy up again."
+msgstr "Не удалось перезаписать multivoid.ini: содержит нулевой байт или BOM UTF-16 -- ничего не изменено. Сохраните его в UTF-8 и снова нажмите Навести порядок."
+
+#: src/coop/commands/command_sync.cpp
+msgid "Could not send the command."
+msgstr "Не удалось отправить команду."
+
+#: src/coop/net/end_reason.cpp
+msgid "Could not send the identity proof to the host."
+msgstr "Не удалось отправить подтверждение личности хосту."
+
+#: src/ui/browser_input_screens.cpp src/ui/server_browser_actions.cpp
+msgid "Could not start that connection -- another action is already in flight."
+msgstr "Не удалось начать подключение -- уже выполняется другое действие."
+
+#: src/coop/net/end_reason.cpp
+msgid "Could not start the connection."
+msgstr "Не удалось начать подключение."
+
+#: src/coop/net/end_reason.cpp
+msgid "Could not start the identity exchange with this host."
+msgstr "Не удалось начать обмен идентификаторами с этим хостом."
+
+#: src/coop/bug_report/report_bundle.cpp
+msgid "Could not start the report."
+msgstr "Не удалось начать создание отчета."
+
+#: src/coop/bug_report/report_bundle.cpp
+msgid "Could not write the report file."
+msgstr "Не удалось записать файл отчета."
+
+#: src/ui/cheat_items_pane.cpp
+msgid "Count"
+msgstr "Кол-во"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "Creature"
+msgstr "Существо"
+
+#: src/ui/cheat_economy_pane.cpp
+msgid "Custom amount"
+msgstr "Свое количество"
+
+#: src/ui/dev_menu.cpp
+msgid "Custom nickname color"
+msgstr "Свой цвет ника"
+
+#: src/ui/link_format.cpp
+msgid "DIRECT"
+msgstr "ПРЯМОЕ"
+
+#: src/ui/end_reason_dialog.cpp
+msgid "DISCONNECTED"
+msgstr "ОТКЛЮЧЕН"
+
+#: src/ui/dev_menu.cpp
+msgid "Developer tools are hidden. Set [dev] devkeys=1 in multivoid.ini to show them."
+msgstr "Инструменты разработчика скрыты. Укажите [dev] devkeys=1 в multivoid.ini, чтобы показать их."
+
+#: src/ui/voice_panel.cpp
+msgid ""
+"Device changes apply immediately (the voice engine\n"
+"reopens on the game's next tick)."
+msgstr ""
+"Смена устройства применяется сразу (голосовой движок\n"
+"перезапустится на следующем тике игры)."
+
+#: src/ui/voice_panel.cpp
+msgid "Devices"
+msgstr "Устройства"
+
+#: src/ui/link_format.cpp
+msgid "Direct"
+msgstr "Прямое"
+
+#: src/ui/server_browser_actions.cpp
+msgid "Direct connect"
+msgstr "Прямое подключение"
+
+#: src/ui/admin_panel.cpp src/ui/scoreboard.cpp
+msgid "Disconnected now and refused whenever they rejoin."
+msgstr "Отключен сейчас и не допускается при повторном входе."
+
+#: src/ui/dev_menu.cpp
+msgid "Display name"
+msgstr "Отображаемое имя"
+
+#: src/coop/cheats/cheat_request.cpp
+msgid "Done."
+msgstr "Готово."
+
+#: src/ui/net_stats_panel.cpp
+#, c-format
+msgid "Down:  %1$s now,  %2$s total,  %3$llu packet"
+msgid_plural "Down:  %1$s now,  %2$s total,  %3$llu packets"
+msgstr[0] "Вход:  %1$s сейчас,  %2$s всего,  %3$llu пакет"
+msgstr[1] "Вход:  %1$s сейчас,  %2$s всего,  %3$llu пакета"
+msgstr[2] "Вход:  %1$s сейчас,  %2$s всего,  %3$llu пакетов"
+
+#: src/ui/build_update_dialog.cpp
+msgid "Downloading the host's build..."
+msgstr "Загрузка сборки хоста..."
+
+#: src/ui/loading_screen.cpp
+msgid "Downloading the host's world"
+msgstr "Загрузка мира хоста"
+
+#: src/ui/skins_panel.cpp
+msgid ""
+"Dr. Kel\n"
+"(default)"
+msgstr ""
+"Dr. Kel\n"
+"(по умолчанию)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "Dream"
+msgstr "Сон"
+
+#: src/ui/config_review_panel.cpp
+msgid "Duplicate settings with different values"
+msgstr "Дублирующиеся параметры с разными значениями"
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Each player gets hungry slower the more players are in the game (about three quarters of the normal rate for two players, just over half for four, two fifths for eight), so a large group does not need a matching mountain of food. Stamina and sleep are unchanged. Off by default."
+msgstr "Чем больше игроков в сессии, тем медленнее растет голод (примерно три четверти нормы на двоих, чуть больше половины на четверых, две пятых на восьмерых), чтобы большой компании не требовались горы еды. Выносливость и сон не меняются. По умолчанию выключено."
+
+#: src/ui/dev_menu.cpp
+msgid "Each surface picks its own family; applies on the next frame."
+msgstr "Каждая область выбирает свой шрифт; применяется со следующего кадра."
+
+#: src/ui/dev_menu.cpp
+msgid "Economy"
+msgstr "Экономика"
+
+#: src/ui/chat_input.cpp
+msgid "Enter = send, Esc = close, Up/Down = history"
+msgstr "Enter = отправить, Esc = закрыть, Вверх/Вниз = история"
+
+#: src/ui/dev_menu.cpp
+msgid "Entities"
+msgstr "Сущности"
+
+#: src/ui/dev_menu.cpp
+msgid "Events"
+msgstr "События"
+
+#: src/ui/admin_panel.cpp
+msgid "Everyone in the registry is online."
+msgstr "Все игроки из реестра сейчас в сети."
+
+#: src/ui/dev_menu.cpp
+msgid "Everything scales with the screen automatically; this is your extra zoom."
+msgstr "Все масштабируется под экран автоматически; это дополнительный зум."
+
+#: src/ui/loading_screen.cpp
+msgid "Exchanging identities with the host"
+msgstr "Обмен идентификаторами с хостом"
+
+#: src/ui/bug_report_pane.cpp
+msgid "Files that will be included"
+msgstr "Файлы, которые будут включены"
+
+#: src/ui/loading_screen.cpp
+#, c-format
+msgid "Finding a route to %s"
+msgstr "Поиск маршрута к %s"
+
+#: src/ui/player_tools_pane.cpp
+msgid "Free camera"
+msgstr "Свободная камера"
+
+#: src/ui/player_tools_pane.cpp
+msgid "Free camera: the host has not allowed this."
+msgstr "Свободная камера: хост не разрешил это."
+
+#: src/ui/world_rules_panel.cpp
+msgid "Gamemode:"
+msgstr "Режим:"
+
+#: src/ui/dev_menu.cpp
+#, c-format
+msgid "Graphics API: %s"
+msgstr "Графический API: %s"
+
+#: src/ui/player_tools_pane.cpp
+msgid "HOME also toggles it. WASD move, Space and Ctrl up and down, Shift fast, wheel changes the speed."
+msgstr "HOME тоже переключает. WASD движение, Space и Ctrl вверх и вниз, Shift быстро, колесико меняет скорость."
+
+#: src/ui/scoreboard.cpp
+msgid "HOST"
+msgstr "ХОСТ"
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Hide password-locked servers."
+msgstr "Скрыть серверы с паролем."
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Hide servers with an incompatible game or mod version."
+msgstr "Скрыть серверы с несовместимой версией игры или мода."
+
+#: src/ui/voice_panel.cpp
+#, c-format
+msgid ""
+"Hold the key to talk. Change the key via %s\n"
+"in multivoid.ini (single letter or a virtual-key number)."
+msgstr ""
+"Удерживайте клавишу, чтобы говорить. Меняется через %s\n"
+"в multivoid.ini (одна буква или код виртуальной клавиши)."
+
+#: src/ui/admin_panel.cpp
+msgid ""
+"Host administration. Bans follow the player and survive restarts;\n"
+"the registry remembers every player who ever joined this host."
+msgstr ""
+"Управление хостом. Баны привязаны к игроку и сохраняются после перезапуска;\n"
+"реестр помнит каждого, кто заходил на этот хост."
+
+#: src/ui/server_browser_actions.cpp
+msgid "Host game"
+msgstr "Создать игру"
+
+#: src/ui/build_update_dialog.cpp
+#, c-format
+msgid "Host identity: %s"
+msgstr "Идентификатор хоста: %s"
+
+#: src/ui/dev_menu.cpp
+msgid "Host tools"
+msgstr "Инструменты хоста"
+
+#: src/ui/admin_panel.cpp src/ui/scoreboard.cpp
+msgid "ID"
+msgstr "ID"
+
+#: src/ui/build_update_dialog.cpp
+msgid "Install"
+msgstr "Установить"
+
+#: src/ui/build_update_dialog.cpp
+msgid "Install, and always trust this host"
+msgstr "Установить и всегда доверять этому хосту"
+
+#: src/ui/dev_menu.cpp
+msgid "Interface"
+msgstr "Интерфейс"
+
+#: src/ui/dev_menu.cpp
+msgid "Items"
+msgstr "Предметы"
+
+#: src/coop/session/player_handshake.cpp
+#, c-format
+msgid "Joined %1$s's game"
+msgstr "Подключено к игре %1$s"
+
+#: src/ui/loading_screen.cpp
+#, c-format
+msgid "Joining %s"
+msgstr "Вход к %s"
+
+#: src/ui/config_review_panel.cpp
+#, c-format
+msgid "Keep line %1$d: %2$s"
+msgstr "Оставить строку %1$d: %2$s"
+
+#: src/coop/creatures/kerfur_command_answer.cpp
+msgid "Kerfur commands are not available right now."
+msgstr "Команды Kerfur сейчас недоступны."
+
+#: src/ui/link_format.cpp
+msgid "LAN"
+msgstr "LAN"
+
+#: src/ui/admin_panel.cpp
+msgid "Last seen"
+msgstr "Был в сети"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "Last seen: %ds ago"
+msgstr "Был в сети: %d с назад"
+
+#: src/coop/net/end_reason.cpp
+msgid "Left the session."
+msgstr "Вы покинули сессию."
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Let players put videos on TVs"
+msgstr "Разрешить игрокам включать видео на ТВ"
+
+#: include/coop/config/config_registry_rows.inc src/ui/cheat_access_pane.cpp
+msgid "Let players use cheats"
+msgstr "Разрешить игрокам читы"
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Let players whose Multivoid build differs from this server's join -- an unofficial build when this server runs the official one, the official build when this server runs a modified one. Applies to the next joins; players already in stay."
+msgstr "Пускать игроков с другой сборкой Multivoid -- неофициальной, если сервер на официальной, и официальной, если сервер на измененной. Действует для новых подключений; уже вошедшие остаются."
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Let the players in this game put video links on TVs and pause or seek them. Off (default): only the host's links and controls reach everyone."
+msgstr "Разрешить игрокам добавлять ссылки на видео на ТВ, ставить их на паузу и перематывать. Выключено (по умолчанию): всем видны только ссылки и управление хоста."
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Let the players in this game use the host's cheat tools: spawn items, add or remove points and trigger events. Their requests are sent to the host, which checks and runs each one; the host's own tools are always its own. Off by default."
+msgstr "Разрешить игрокам пользоваться читами хоста: создавать предметы, добавлять или убирать очки и запускать события. Запросы уходят хосту, он проверяет и выполняет их; инструменты самого хоста всегда доступны ему. По умолчанию выключено."
+
+#: src/ui/voice_panel.cpp
+msgid "Levels"
+msgstr "Уровни"
+
+#: src/ui/admin_panel.cpp src/ui/scoreboard.cpp
+msgid "Link"
+msgstr "Ссылка"
+
+#: src/ui/loading_screen.cpp
+msgid "Loading the world"
+msgstr "Загрузка мира"
+
+#: src/ui/loading_screen.cpp
+#, c-format
+msgid "Looking up %s"
+msgstr "Поиск %s"
+
+#: src/ui/loading_screen.cpp
+msgid "MULTIPLAYER"
+msgstr "МУЛЬТИПЛЕЕР"
+
+#: src/ui/config_review_panel.cpp
+msgid "MULTIVOID SETTINGS CHECK"
+msgstr "ПРОВЕРКА НАСТРОЕК MULTIVOID"
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Maximum voice audibility distance in centimeters (4800 = 48 m); 0 = unlimited (a whisper stays local); the host's setting in a session. A value of 1..99 is a near-mute range, the host's to choose."
+msgstr "Максимальная дистанция слышимости голоса в сантиметрах (4800 = 48 м); 0 = без ограничения (шепот остается локальным); в сессии действует настройка хоста. Значение 1..99 -- почти беззвучный радиус на усмотрение хоста."
+
+#: src/ui/fonts.cpp
+msgid "Menu / panels"
+msgstr "Меню / панели"
+
+#: src/ui/scoreboard.cpp src/ui/voice_panel.cpp
+msgid "Mic"
+msgstr "Микрофон"
+
+#: src/ui/voice_panel.cpp
+msgid "Mic gain"
+msgstr "Усиление микрофона"
+
+#: src/ui/voice_icons.cpp
+msgid "Mic muted"
+msgstr "Микрофон выкл."
+
+#: src/ui/voice_panel.cpp
+msgid "Microphone"
+msgstr "Микрофон"
+
+#: src/ui/player_tools_pane.cpp
+msgid "Move"
+msgstr "Движение"
+
+#: src/ui/game_build_dialog.cpp
+msgid "Multiplayer may not work: you may not see other players, and some features may be off. Check for a Multivoid update made for your game version."
+msgstr "Мультиплеер может не работать: вы можете не видеть других игроков, а часть функций отключится. Проверьте обновление Multivoid для вашей версии игры."
+
+#: src/ui/game_build_dialog.cpp
+#, c-format
+msgid "Multiplayer may not work: you may not see other players, and some features may be off. Look for a Multivoid build made for VOTV %1$s."
+msgstr "Мультиплеер может не работать: вы можете не видеть других игроков, а часть функций отключится. Найдите сборку Multivoid для VOTV %1$s."
+
+#: src/ui/browser_input_screens.cpp
+msgid "Multivoid  -  Change name"
+msgstr "Multivoid  -  Сменить имя"
+
+#: src/ui/browser_input_screens.cpp
+msgid "Multivoid  -  Direct connect"
+msgstr "Multivoid  -  Прямое подключение"
+
+#: src/ui/browser_input_screens.cpp
+msgid "Multivoid  -  Password"
+msgstr "Multivoid  -  Пароль"
+
+#: src/ui/server_browser_native.cpp
+msgid "Multivoid  -  Server Browser"
+msgstr "Multivoid  -  Список серверов"
+
+#: src/coop/net/end_reason.cpp
+msgid "Multivoid could not hook this game version where its scripts run, so it cannot match objects between players and no session can start. Check for a Multivoid update made for your game version."
+msgstr "Multivoid не смог перехватить запуск скриптов этой версии игры, поэтому не может сопоставлять объекты между игроками и сессия не начнется. Проверьте обновление Multivoid для вашей версии игры."
+
+#: src/ui/scoreboard.cpp
+msgid "Mute for me"
+msgstr "Заглушить для себя"
+
+#: src/ui/voice_panel.cpp
+msgid "Mute my microphone"
+msgstr "Выключить свой микрофон"
+
+#: src/ui/scoreboard.cpp
+msgid "Muted for you (click for volume)"
+msgstr "Заглушен для вас (нажмите для громкости)"
+
+#: src/ui/dev_menu.cpp
+msgid "Myself"
+msgstr "Я"
+
+#: src/ui/net_stats_panel.cpp
+#, c-format
+msgid "NET  %1$llu peer  %2$d ms"
+msgid_plural "NET  %1$llu peers  %2$d ms"
+msgstr[0] "СЕТЬ  %1$llu пир  %2$d мс"
+msgstr[1] "СЕТЬ  %1$llu пира  %2$d мс"
+msgstr[2] "СЕТЬ  %1$llu пиров  %2$d мс"
+
+#: src/ui/net_stats_panel.cpp
+#, c-format
+msgid "NET  %llu peer"
+msgid_plural "NET  %llu peers"
+msgstr[0] "СЕТЬ  %llu пир"
+msgstr[1] "СЕТЬ  %llu пира"
+msgstr[2] "СЕТЬ  %llu пиров"
+
+#: src/ui/net_stats_panel.cpp
+msgid "NET  offline"
+msgstr "СЕТЬ  офлайн"
+
+#: src/ui/cheat_events_pane.cpp
+msgid "NOW!"
+msgstr "СЕЙЧАС!"
+
+#: src/ui/dev_menu.cpp
+msgid "Nameplate"
+msgstr "Табличка"
+
+#: src/coop/player/nameplate.cpp
+msgid "Nameplate: hidden from other players"
+msgstr "Табличка: скрыта от других игроков"
+
+#: src/coop/player/nameplate.cpp
+msgid "Nameplate: shown to other players"
+msgstr "Табличка: видна другим игрокам"
+
+#: src/ui/fonts.cpp
+msgid "Nameplates"
+msgstr "Таблички"
+
+#: src/ui/fonts.cpp
+msgid "Net stats"
+msgstr "Статистика сети"
+
+#: src/ui/dev_menu.cpp
+msgid "Network"
+msgstr "Сеть"
+
+#: src/ui/dev_menu.cpp
+msgid "Nickname color"
+msgstr "Цвет ника"
+
+#: src/coop/player/nick_color.cpp
+msgid "Nickname color: applied (synced to other players)"
+msgstr "Цвет ника: применен (синхронизировано)"
+
+#: src/coop/player/nick_color.cpp
+msgid "Nickname color: reset to default"
+msgstr "Цвет ника: сброшен по умолчанию"
+
+#: src/ui/build_update_dialog.cpp
+msgid "No"
+msgstr "Нет"
+
+#: src/ui/net_stats_panel.cpp
+msgid "No active session."
+msgstr "Нет активной сессии."
+
+#: src/coop/net/end_reason.cpp
+msgid "No answer from the host."
+msgstr "Нет ответа от хоста."
+
+#: src/ui/admin_panel.cpp
+msgid "No banned players."
+msgstr "Нет забаненных игроков."
+
+#: src/ui/voice_panel.cpp
+msgid "No microphone -- voice is receive-only."
+msgstr "Нет микрофона -- голос только на прием."
+
+#: src/ui/voice_panel.cpp
+msgid "No output device -- you can't hear voice."
+msgstr "Нет устройства вывода -- голос не будет слышно."
+
+#: src/ui/scoreboard.cpp
+msgid "No players."
+msgstr "Нет игроков."
+
+#: src/ui/admin_panel.cpp
+msgid "No remote players connected."
+msgstr "Нет подключенных игроков."
+
+#: src/coop/net/end_reason.cpp
+msgid "No route to the host through its firewall or router."
+msgstr "Нет маршрута к хосту через его брандмауэр или роутер."
+
+#: src/ui/dev_menu.cpp
+msgid "No tools here yet -- coming soon."
+msgstr "Здесь пока нет инструментов -- скоро появятся."
+
+#: src/ui/admin_panel.cpp
+msgid "Nobody in the registry yet (players are recorded when they join)."
+msgstr "В реестре пока никого нет (игроки записываются при входе)."
+
+#: src/coop/props/prop_tool_flags.cpp
+msgid "Not changeable right now"
+msgstr "Сейчас нельзя изменить"
+
+#: src/coop/props/container_act_request.cpp
+msgid "Not enough space."
+msgstr "Недостаточно места."
+
+#: src/coop/cheats/cheat_request.cpp
+msgid "Not ready yet -- try again in a moment."
+msgstr "Еще не готово -- попробуйте через мгновение."
+
+#: src/coop/props/container_act_request.cpp src/coop/props/prop_act_request.cpp
+msgid "Not ready yet, try again in a moment."
+msgstr "Еще не готово, попробуйте через мгновение."
+
+#: src/coop/props/remover_request.cpp
+msgid "Not removable right now"
+msgstr "Сейчас нельзя удалить"
+
+#: src/ui/cheat_world_pane.cpp
+#, c-format
+msgid "Now: day %1$d, %2$02d:%3$02d"
+msgstr "Сейчас: день %1$d, %2$02d:%3$02d"
+
+#: src/ui/dev_menu.cpp
+msgid ""
+"Off = your floating name/health bar disappears on every peer's\n"
+"screen -- synced live and to late joiners; persists across sessions."
+msgstr ""
+"Выкл. = ваша плавающая табличка с именем и здоровьем исчезает у всех\n"
+"игроков -- синхронизируется сразу и для новых; сохраняется."
+
+#: src/ui/net_stats_panel.cpp
+msgid "Off by default; persists across sessions."
+msgstr "По умолчанию выкл.; сохраняется между сессиями."
+
+#: src/ui/admin_panel.cpp
+msgid "Offline (seen before)"
+msgstr "Офлайн (заходил ранее)"
+
+#: src/ui/admin_panel.cpp
+msgid "Online"
+msgstr "В сети"
+
+#: src/ui/cheat_entities_pane.cpp src/ui/cheat_world_pane.cpp
+msgid "Only the host can do this."
+msgstr "Это может делать только хост."
+
+#: src/ui/cheat_world_pane.cpp
+msgid "Only the sun's angle; the clock above is what events and the save follow."
+msgstr "Меняет только угол солнца; события и сохранение следуют часам выше."
+
+#: src/ui/cheat_items_pane.cpp
+msgid "Open it now"
+msgstr "Открыть сейчас"
+
+#: src/ui/world_rules_panel.cpp
+msgid "Other"
+msgstr "Другое"
+
+#: src/ui/voice_panel.cpp
+msgid "Output"
+msgstr "Вывод"
+
+#: src/ui/dev_menu.cpp
+msgid "Overlay fonts (per surface):"
+msgstr "Шрифты оверлея (по областям):"
+
+#: src/ui/scoreboard.cpp
+msgid "PLAYERS"
+msgstr "ИГРОКИ"
+
+#: src/ui/browser_input_screens.cpp
+msgid "Password  (leave empty if the server has none)"
+msgstr "Пароль  (оставьте пустым, если на сервере его нет)"
+
+#: src/ui/dev_menu.cpp
+msgid "Peer action notifications"
+msgstr "Уведомления о действиях игроков"
+
+#: src/ui/skins_panel.cpp
+msgid "Peers WITHOUT that pak see the default kel body instead."
+msgstr "У игроков БЕЗ этого pak будет стандартная модель Kel."
+
+#: src/ui/net_stats_panel.cpp
+#, c-format
+msgid "Peers: %1$d,  worst ping %2$d ms"
+msgstr "Пиры: %1$d,  худший пинг %2$d мс"
+
+#: src/ui/net_stats_panel.cpp
+#, c-format
+msgid "Peers: %d"
+msgstr "Пиры: %d"
+
+#: src/ui/admin_panel.cpp src/ui/scoreboard.cpp
+#, c-format
+msgid "Permanently ban %s?"
+msgstr "Забанить %s навсегда?"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "Physics"
+msgstr "Физика"
+
+#: src/ui/server_browser_actions.cpp
+msgid "Pick a server from the list first."
+msgstr "Сначала выберите сервер из списка."
+
+#: src/ui/cheat_items_pane.cpp
+msgid "Pick an item from the list."
+msgstr "Выберите предмет из списка."
+
+#: src/ui/admin_panel.cpp src/ui/scoreboard.cpp
+msgid "Ping"
+msgstr "Пинг"
+
+#: src/coop/comms/peer_action_feed.cpp src/ui/admin_panel.cpp src/ui/scoreboard.cpp
+msgid "Player"
+msgstr "Игрок"
+
+#: src/ui/dev_menu.cpp
+msgid "Player cheats"
+msgstr "Читы для игроков"
+
+#: src/ui/admin_panel.cpp
+#, c-format
+msgid ""
+"Player id %1$s\n"
+"Address %2$s"
+msgstr ""
+"ID игрока %1$s\n"
+"Адрес %2$s"
+
+#: src/ui/admin_panel.cpp src/ui/scoreboard.cpp
+#, c-format
+msgid "Player id %s"
+msgstr "ID игрока %s"
+
+#: src/ui/dev_menu.cpp
+msgid "Player tools"
+msgstr "Инструменты игрока"
+
+#: src/ui/cheat_world_pane.cpp src/ui/dev_menu.cpp
+msgid "Players"
+msgstr "Игроки"
+
+#: src/ui/cheat_access_pane.cpp
+msgid "Players see only their own tools (teleport to you, unstuck, what you grant)."
+msgstr "Игроки видят только свои инструменты (телепорт к вам, антизастревание и то, что вы разрешите)."
+
+#: src/ui/server_browser_panels.cpp src/ui/server_browser_rows.cpp
+#, c-format
+msgid "Players: %1$d/%2$d"
+msgstr "Игроки: %1$d/%2$d"
+
+#: src/coop/bug_report/report_form.cpp
+msgid "Please describe what happened (at least 20 characters)."
+msgstr "Опишите, что произошло (минимум 20 символов)."
+
+#: src/ui/cheat_economy_pane.cpp
+#, c-format
+msgid "Points: %d"
+msgstr "Очки: %d"
+
+#: src/ui/cheat_economy_pane.cpp
+msgid "Points: not available yet"
+msgstr "Очки: пока недоступно"
+
+#: src/ui/player_tools_pane.cpp
+msgid "Position and camera readout"
+msgstr "Показания позиции и камеры"
+
+#: src/ui/player_tools_pane.cpp
+msgid "Position readout: the host has not allowed this."
+msgstr "Показания позиции: хост не разрешил это."
+
+#: src/ui/voice_panel.cpp
+msgid "Press a key (Esc cancels)..."
+msgstr "Нажмите клавишу (Esc -- отмена)..."
+
+#: src/ui/skins_panel.cpp
+msgid "Preview tile = <skin name>.png/.bmp beside the pak."
+msgstr "Превью = <skin name>.png/.bmp рядом с pak-файлом."
+
+#: src/coop/dev/event_trigger.cpp
+msgid "Prop"
+msgstr "Проп"
+
+#: src/ui/voice_panel.cpp
+#, c-format
+msgid "Push-to-talk (key: %s)"
+msgstr "Рация (клавиша: %s)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "RANDOM rep-tiered ariral prank (summonArirPrank)"
+msgstr "СЛУЧАЙНЫЙ розыгрыш ариралов по репутации (summonArirPrank)"
+
+#: src/ui/link_format.cpp
+msgid "RELAY"
+msgstr "РЕЛЕЙ"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "Rain, fog and the rest of the weather are under Events > Weather."
+msgstr "Дождь, туман и остальная погода находятся в События > Погода."
+
+#: src/ui/world_rules_panel.cpp
+msgid "Read-only. The host's save sets the rules for everyone."
+msgstr "Только для чтения. Сохранение хоста задает правила для всех."
+
+#: src/ui/world_rules_panel.cpp
+msgid "Reading rules..."
+msgstr "Чтение правил..."
+
+#: src/ui/admin_panel.cpp
+msgid "Reason"
+msgstr "Причина"
+
+#: src/ui/loading_screen.cpp
+msgid "Receiving world from the host"
+msgstr "Получение мира от хоста"
+
+#: src/ui/skins_panel.cpp
+msgid "Refresh list"
+msgstr "Обновить список"
+
+#: src/ui/server_browser_actions.cpp
+msgid "Refreshing the server list..."
+msgstr "Обновление списка серверов..."
+
+#: src/ui/admin_panel.cpp
+msgid "Refused whenever they rejoin."
+msgstr "Отклоняется при каждом повторном входе."
+
+#: src/ui/link_format.cpp
+msgid "Relay"
+msgstr "Релей"
+
+#: src/ui/fonts.cpp
+msgid "Release toast"
+msgstr "Уведомление о релизе"
+
+#: src/coop/dispatch/event_feed.cpp src/ui/admin_panel.cpp src/ui/cheat_player_picker.cpp src/ui/scoreboard.cpp
+msgid "Remote player"
+msgstr "Удаленный игрок"
+
+#: src/ui/cheat_economy_pane.cpp
+msgid "Remove"
+msgstr "Удалить"
+
+#: src/ui/cheat_economy_pane.cpp
+msgid "Remove points"
+msgstr "Убрать очки"
+
+#: src/ui/dev_menu.cpp
+msgid "Report"
+msgstr "Отчет"
+
+#: src/ui/dev_menu.cpp
+msgid "Report a bug"
+msgstr "Сообщить об ошибке"
+
+#: src/ui/voice_panel.cpp
+msgid "Rescan devices"
+msgstr "Пересканировать устройства"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "Restore everyone's vitals"
+msgstr "Восстановить состояние всех"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "Restore my vitals"
+msgstr "Восстановить мое состояние"
+
+#: src/ui/cheat_world_pane.cpp
+#, c-format
+msgid "Restore vitals of %s"
+msgstr "Восстановить состояние %s"
+
+#: src/ui/config_review_panel.cpp
+#, c-format
+msgid ""
+"Rewrites multivoid.ini in the standard layout: [net] first, [dev]\n"
+"last, each setting under its section, exact-duplicate lines merged.\n"
+"Unknown settings and invalid values are commented out (kept in the\n"
+"file, just disabled) -- that resolves their warnings above. An\n"
+"invalid value of a setting that refuses instead (%s) is kept as\n"
+"it is: disabling it would switch that setting to its default.\n"
+"Conflicting duplicates are NEVER auto-resolved -- use the keep-line\n"
+"buttons above. Your comments travel with their settings."
+msgstr ""
+"Перезаписывает multivoid.ini в стандартном порядке: [net] сверху,\n"
+"[dev] снизу, параметры по своим секциям, точные дубли объединяются.\n"
+"Неизвестные параметры и неверные значения комментируются (остаются\n"
+"в файле, просто отключены) -- это убирает предупреждения выше.\n"
+"Неверное значение параметра с запретом (%s) остается как есть:\n"
+"его отключение сбросило бы настройку на значение по умолчанию.\n"
+"Конфликтующие дубли НЕ исправляются сами -- используйте кнопки\n"
+"выше. Ваши комментарии переносятся вместе с параметрами."
+
+#: src/ui/world_rules_panel.cpp
+msgid "Rule"
+msgstr "Правило"
+
+#: src/ui/dev_menu.cpp src/ui/world_rules_panel.cpp
+msgid "Rules"
+msgstr "Правила"
+
+#: src/ui/bug_report_pane.cpp
+msgid "Save report"
+msgstr "Сохранить отчет"
+
+#: src/ui/dev_menu.cpp
+msgid ""
+"Saved to multivoid.ini (ui.font.menu/chat/net/nameplate/toast,\n"
+"each with its own default). Fixedsys (VOTV) = game terminal pixel\n"
+"font; JetBrains/Cascadia monospace; Roboto proportional."
+msgstr ""
+"Сохраняется в multivoid.ini (ui.font.menu/chat/net/nameplate/toast,\n"
+"для каждого свой по умолчанию). Fixedsys (VOTV) = пиксельный шрифт\n"
+"терминала игры; JetBrains/Cascadia моноширинный; Roboto пропорциональный."
+
+#: src/ui/bug_report_pane.cpp
+#, c-format
+msgid "Saved: %1$s (%2$llu KB)"
+msgstr "Сохранено: %1$s (%2$llu КБ)"
+
+#: src/ui/bug_report_pane.cpp
+msgid "Saves a report file on this PC. Nothing is sent."
+msgstr "Сохраняет файл отчета на этом ПК. Ничего не отправляется."
+
+#: src/ui/bug_report_pane.cpp
+msgid "Saving the report..."
+msgstr "Сохранение отчета..."
+
+#: src/ui/dev_menu.cpp
+msgid ""
+"Scales the WHOLE overlay (menus, chat, nameplates) on top of the\n"
+"automatic resolution scale. Applies when you release the slider\n"
+"(the fonts re-bake). Saved to multivoid.ini (ui.scale)."
+msgstr ""
+"Масштабирует ВЕСЬ оверлей (меню, чат, таблички) поверх\n"
+"автоматического масштаба. Применяется при отпускании ползунка\n"
+"(шрифты пересобираются). Сохраняется в multivoid.ini (ui.scale)."
+
+#: src/coop/dev/event_trigger.cpp
+msgid "Scare"
+msgstr "Пугалка"
+
+#: src/ui/cheat_events_pane.cpp
+msgid "Search events..."
+msgstr "Поиск событий..."
+
+#: src/ui/cheat_items_pane.cpp
+msgid "Search items..."
+msgstr "Поиск предметов..."
+
+#: src/ui/dev_menu.cpp
+msgid "Select a category on the left."
+msgstr "Выберите категорию слева."
+
+#: src/ui/server_browser_panels.cpp
+msgid "Select a server"
+msgstr "Выберите сервер"
+
+#: src/ui/cheat_items_pane.cpp
+#, c-format
+msgid "Selected: %s"
+msgstr "Выбрано: %s"
+
+#: src/ui/browser_input_screens.cpp
+msgid "Server address"
+msgstr "Адрес сервера"
+
+#: src/ui/server_browser_panels.cpp
+msgid "Server info:"
+msgstr "О сервере:"
+
+#: src/ui/browser_input_screens.cpp
+msgid "Server password"
+msgstr "Пароль сервера"
+
+#: src/coop/session/server_settings_sync.cpp
+#, c-format
+msgid "Server setting changed: %1$s is now %2$s."
+msgstr "Настройка сервера изменена: %1$s теперь %2$s."
+
+#: src/ui/dev_menu.cpp
+msgid "Server settings"
+msgstr "Настройки сервера"
+
+#: src/ui/net_stats_panel.cpp
+msgid "Session"
+msgstr "Сессия"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "Set clock"
+msgstr "Установить время"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "Sets the game's own clock. Jumping the day forward runs every event scheduled in between at once."
+msgstr "Меняет игровые часы. Перемотка дней вперед сразу запускает все пропущенные события."
+
+#: src/ui/dev_menu.cpp
+msgid ""
+"Show a chat line when another player does a shared action\n"
+"(e.g. deletes an email). Local preference; persists across\n"
+"sessions (ui.chat.peer_actions)."
+msgstr ""
+"Показывать строку в чате, когда другой игрок выполняет общее действие\n"
+"(например, удаляет письмо). Локальная настройка; сохраняется\n"
+"между сессиями (ui.chat.peer_actions)."
+
+#: src/ui/bug_report_pane.cpp
+msgid "Show in folder"
+msgstr "Показать в папке"
+
+#: src/ui/scoreboard.cpp
+msgid "Show in server browser"
+msgstr "Показывать в списке серверов"
+
+#: src/ui/dev_menu.cpp
+msgid "Show my nameplate to other players"
+msgstr "Показывать мою табличку другим игрокам"
+
+#: src/ui/net_stats_panel.cpp
+msgid "Show network stats overlay"
+msgstr "Показывать оверлей статистики сети"
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Show skin change lines in the chat feed."
+msgstr "Показывать сообщения о смене скина в чате."
+
+#: src/ui/server_browser_native.cpp
+#, c-format
+msgid "Showing the %s server list."
+msgstr "Показан список серверов: %s."
+
+#: src/coop/dev/event_trigger.cpp
+msgid "Signal"
+msgstr "Сигнал"
+
+#: src/coop/player/local_body.cpp
+#, c-format
+msgid "Skin '%s' is not installed here -- keeping your current one"
+msgstr "Скин '%s' здесь не установлен -- оставляю ваш текущий"
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Skin change messages in chat"
+msgstr "Сообщения о смене скина в чате"
+
+#: src/ui/dev_menu.cpp
+msgid "Skin change notifications"
+msgstr "Уведомления о смене скина"
+
+#: src/coop/player/local_body.cpp
+#, c-format
+msgid "Skin: %s"
+msgstr "Скин: %s"
+
+#: src/ui/dev_menu.cpp
+msgid "Skins"
+msgstr "Скины"
+
+#: src/ui/skins_panel.cpp
+msgid "Skins come from converter .pak files under Content/Paks/LogicMods (any subfolder). One pak may carry several skins -- the four scientists ship together in scientists.pak."
+msgstr "Скины берутся из .pak файлов конвертера в Content/Paks/LogicMods (в любой подпапке). Один pak может содержать несколько скинов -- четыре ученых идут вместе в scientists.pak."
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Slower hunger in larger groups"
+msgstr "Медленнее голод в больших группах"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "Snow"
+msgstr "Снег"
+
+#: src/coop/props/prop_act_request.cpp
+msgid "Someone else has that item."
+msgstr "Этот предмет у другого игрока."
+
+#: src/coop/net/end_reason.cpp
+msgid "Something was sent before the identity was proved."
+msgstr "Что-то было отправлено до подтверждения личности."
+
+#: src/coop/dev/event_trigger.cpp
+msgid "Sound"
+msgstr "Звук"
+
+#: src/ui/cheat_entities_pane.cpp
+#, c-format
+msgid "Spawn %s in front of me"
+msgstr "Заспавнить %s передо мной"
+
+#: src/ui/cheat_items_pane.cpp
+#, c-format
+msgid "Spawn at %s"
+msgstr "Заспавнить у %s"
+
+#: src/ui/cheat_items_pane.cpp
+msgid "Spawn in front of me"
+msgstr "Заспавнить передо мной"
+
+#: src/ui/cheat_entities_pane.cpp
+msgid "Spawn killerWisp on a client"
+msgstr "Заспавнить killerWisp у клиента"
+
+#: src/coop/cheats/cheat_request.cpp
+#, c-format
+msgid "Spawned %d."
+msgstr "Заспавнено: %d."
+
+#: src/ui/voice_panel.cpp
+msgid ""
+"Speech louder than this transmits. Watch the mic\n"
+"meter: set the slider just above your room's noise."
+msgstr ""
+"Передается речь громче этого порога. Следите за шкалой\n"
+"микрофона: ставьте ползунок чуть выше фонового шума."
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Speed up only when everyone sleeps"
+msgstr "Ускорять время, только когда спят все"
+
+#: src/ui/loading_screen.cpp
+msgid "Starting your server"
+msgstr "Запуск вашего сервера"
+
+#: src/ui/loading_screen.cpp
+#, c-format
+msgid "Starting your server -- loading %s"
+msgstr "Запуск вашего сервера -- загрузка %s"
+
+#: src/ui/dev_menu.cpp
+msgid "Stats"
+msgstr "Статистика"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "Story"
+msgstr "Сюжет"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "Sun position"
+msgstr "Положение солнца"
+
+#: src/ui/build_update_dialog.cpp
+msgid "THE HOST'S BUILD"
+msgstr "СБОРКА ХОСТА"
+
+#: src/coop/interactables/tv_link_sync.cpp
+msgid "TV: a player's YouTube link could not be played here."
+msgstr "ТВ: не удалось воспроизвести ссылку YouTube от игрока."
+
+#: src/coop/interactables/tv_link_sync.cpp
+msgid "TV: a player's video link was not played here. This save's Custom Content rule is off."
+msgstr "ТВ: ссылка на видео от игрока не воспроизведена. В этом сохранении выключен пользовательский контент."
+
+#: src/coop/interactables/tv_link_sync.cpp
+msgid "TV: a remote video link was ignored (tv_links=0). Set tv_links=1 to allow remote web links."
+msgstr "ТВ: внешняя ссылка на видео проигнорирована (tv_links=0). Задайте tv_links=1, чтобы разрешить веб-ссылки."
+
+#: src/coop/interactables/tv_link_sync.cpp
+msgid "TV: every media channel is in use, so the link was not played."
+msgstr "ТВ: все медиаканалы заняты, ссылка не воспроизведена."
+
+#: src/coop/interactables/tv_link_sync.cpp
+msgid "TV: getting the video from YouTube..."
+msgstr "ТВ: получение видео с YouTube..."
+
+#: src/coop/interactables/tv_link_sync.cpp
+msgid "TV: that link cannot be used. It must be an http or https address with no spaces or quotes."
+msgstr "ТВ: эту ссылку нельзя использовать. Нужен адрес http или https без пробелов и кавычек."
+
+#: src/coop/interactables/tv_link_sync.cpp
+msgid "TV: that link is too long to share, so it plays on your screen only."
+msgstr "ТВ: ссылка слишком длинная для отправки, поэтому играет только у вас."
+
+#: src/coop/interactables/tv_link_sync.cpp
+msgid "TV: the YouTube link could not be played. The reason is in multivoid.log."
+msgstr "ТВ: не удалось воспроизвести ссылку YouTube. Причина указана в multivoid.log."
+
+#: src/coop/interactables/tv_link_sync.cpp
+msgid "TV: the host has turned off video links from players; playing on your screen only."
+msgstr "ТВ: хост отключил ссылки на видео от игроков; играет только у вас."
+
+#: src/coop/interactables/tv_link_sync.cpp
+msgid "TV: this install has no yt-dlp, so a YouTube link cannot play."
+msgstr "ТВ: в этой установке нет yt-dlp, поэтому ссылка YouTube не воспроизводится."
+
+#: src/coop/interactables/tv_link_sync.cpp
+msgid "TV: this set has no power, so the link was not played."
+msgstr "ТВ: у этого телевизора нет питания, ссылка не воспроизведена."
+
+#: src/ui/server_settings_pane.cpp
+msgid "Takes effect at the next session."
+msgstr "Вступит в силу в следующей сессии."
+
+#: src/ui/voice_icons.cpp
+msgid "Talking"
+msgstr "Говорит"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "Teleport"
+msgstr "Телепорт"
+
+#: src/ui/cheat_world_pane.cpp
+#, c-format
+msgid "Teleport %s to me"
+msgstr "Телепортировать %s ко мне"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "Teleport clients to me"
+msgstr "Телепортировать клиентов ко мне"
+
+#: src/ui/cheat_world_pane.cpp
+#, c-format
+msgid "Teleport me to %s"
+msgstr "Телепортировать меня к %s"
+
+#: src/ui/scoreboard.cpp
+msgid "Teleport to me"
+msgstr "Телепортировать ко мне"
+
+#: src/ui/player_tools_pane.cpp
+msgid "Teleport to the host"
+msgstr "Телепортироваться к хосту"
+
+#: src/coop/props/container_act_request.cpp src/coop/props/prop_act_request.cpp
+msgid "That can't be done right now."
+msgstr "Сейчас это невозможно."
+
+#: src/coop/props/container_act_request.cpp
+msgid "That can't go in there."
+msgstr "Это нельзя туда положить."
+
+#: src/coop/creatures/kerfur_command_answer.cpp
+msgid "That cannot take kerfur commands."
+msgstr "Это не принимает команды для керфура."
+
+#: src/coop/props/container_act_request.cpp
+msgid "That container is locked."
+msgstr "Этот контейнер заперт."
+
+#: src/coop/props/container_act_request.cpp
+msgid "That container is too far away."
+msgstr "Этот контейнер слишком далеко."
+
+#: src/coop/props/prop_tool_flags.cpp src/coop/props/remover_request.cpp
+msgid "That is being held"
+msgstr "Это сейчас держат"
+
+#: src/coop/props/container_act_request.cpp src/coop/props/prop_act_request.cpp
+msgid "That item is gone."
+msgstr "Этот предмет уже исчез."
+
+#: src/coop/props/prop_act_request.cpp
+msgid "That item is too far away."
+msgstr "Этот предмет слишком далеко."
+
+#: src/coop/creatures/kerfur_command_answer.cpp
+msgid "That kerfur is busy with a task."
+msgstr "Этот керфур занят задачей."
+
+#: src/coop/creatures/kerfur_command_answer.cpp
+msgid "That kerfur is no longer there."
+msgstr "Этого керфура там больше нет."
+
+#: src/coop/creatures/kerfur_command_answer.cpp
+msgid "That kerfur will not take orders."
+msgstr "Этот керфур не принимает приказы."
+
+#: src/coop/commands/command_sync.cpp
+msgid "That line is too long."
+msgstr "Эта строка слишком длинная."
+
+#: src/coop/cheats/cheat_request.cpp
+msgid "That player is not here."
+msgstr "Этого игрока здесь нет."
+
+#: src/coop/bug_report/report_form.cpp
+msgid "That text is too long."
+msgstr "Этот текст слишком длинный."
+
+#: src/ui/server_browser_actions.cpp
+msgid "That's your own server -- you're already hosting it."
+msgstr "Это ваш собственный сервер -- вы уже хост."
+
+#: src/ui/admin_panel.cpp
+msgid "The ban file has entries this version cannot read, so bans made now last until the server stops. See the log."
+msgstr "В файле банов есть записи, которые эта версия не читает, поэтому текущие баны действуют до остановки сервера. См. лог."
+
+#: src/coop/net/end_reason.cpp
+msgid "The connection fell too far behind and was closed."
+msgstr "Соединение слишком сильно отстало и было закрыто."
+
+#: src/coop/net/end_reason.cpp
+msgid "The connection was lost."
+msgstr "Соединение потеряно."
+
+#: src/ui/cheat_entities_pane.cpp
+msgid "The creatures are the game's own; every player sees them."
+msgstr "Существа принадлежат самой игре; их видят все игроки."
+
+#: src/coop/net/end_reason.cpp
+msgid "The download of the host's world stopped part way through."
+msgstr "Загрузка мира хоста прервалась на полпути."
+
+#: src/coop/bug_report/report_bundle.cpp
+msgid "The game is closing."
+msgstr "Игра закрывается."
+
+#: src/coop/net/end_reason.cpp
+msgid "The game is shutting down."
+msgstr "Игра завершает работу."
+
+#: src/coop/cheats/cheat_request.cpp
+msgid "The game refused it."
+msgstr "Игра отклонила запрос."
+
+#: src/ui/cheat_items_pane.cpp
+msgid "The game's item list is still loading -- it fills a little after the world is up."
+msgstr "Список предметов игры еще загружается -- он заполнится чуть позже."
+
+#: src/ui/cheat_items_pane.cpp
+msgid "The game's spawn menu (Q) in story mode"
+msgstr "Меню спавна игры (Q) в сюжетном режиме"
+
+#: src/coop/net/end_reason.cpp
+msgid "The host banned you."
+msgstr "Хост забанил вас."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host closed the connection."
+msgstr "Хост закрыл соединение."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host closed the connection: it fell too far behind."
+msgstr "Хост закрыл соединение: оно слишком сильно отстало."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host could not accept the connection."
+msgstr "Хост не смог принять соединение."
+
+#: src/coop/props/container_act_request.cpp src/coop/props/prop_act_request.cpp
+msgid "The host could not be asked; try again."
+msgstr "Не удалось отправить запрос хосту; попробуйте снова."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host could not check the password."
+msgstr "Хост не смог проверить пароль."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host could not prove its identity."
+msgstr "Хост не смог подтвердить свою личность."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host could not read your hello."
+msgstr "Хост не смог прочитать ваше приветствие."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host could not read your proof."
+msgstr "Хост не смог прочитать ваше подтверждение."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host could not send its challenge."
+msgstr "Хост не смог отправить запрос проверки."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host did not answer through the signaling server. It may be offline, or reconnecting -- try again in a minute."
+msgstr "Хост не ответил через сервер сигнализации. Возможно, он офлайн или переподключается -- попробуйте через минуту."
+
+#: src/coop/props/prop_tool_flags.cpp
+msgid "The host does not allow the properties tool"
+msgstr "Хост не разрешает инструмент свойств"
+
+#: src/coop/props/remover_request.cpp
+msgid "The host does not allow the remover"
+msgstr "Хост не разрешает удалятор"
+
+#: src/coop/cheats/cheat_request.cpp
+msgid "The host does not offer that to players."
+msgstr "Хост не предоставляет это игрокам."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host ended the session."
+msgstr "Хост завершил сессию."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host has no randomness to challenge with."
+msgstr "У хоста нет случайных данных для проверки."
+
+#: src/coop/cheats/cheat_request.cpp src/ui/player_tools_pane.cpp
+msgid "The host has not allowed cheats."
+msgstr "Хост не разрешил читы."
+
+#: src/ui/loading_screen.cpp
+msgid "The host is settling its world"
+msgstr "Хост подготавливает свой мир"
+
+#: src/coop/net/end_reason.cpp
+msgid "The host kicked you."
+msgstr "Хост кикнул вас."
+
+#: src/ui/player_tools_pane.cpp
+msgid "The host lets players use cheats: Items, Economy and Events are on the left. Each use is a request the host checks and runs."
+msgstr "Хост разрешил читы: Предметы, Экономика и События находятся слева. Каждое действие проверяет и выполняет хост."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host never finished preparing its world for you."
+msgstr "Хост так и не закончил подготовку мира для вас."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host never sent your inventory."
+msgstr "Хост так и не отправил ваш инвентарь."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host plays a different version of the game."
+msgstr "У хоста другая версия игры."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host received a malformed packet."
+msgstr "Хост получил поврежденный пакет."
+
+#: src/coop/cheats/cheat_request.cpp
+msgid "The host refused that request."
+msgstr "Хост отклонил этот запрос."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host runs a newer build of the mod. Update to join."
+msgstr "У хоста более новая сборка мода. Обновитесь, чтобы зайти."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host runs an older build of the mod. They need to update."
+msgstr "У хоста более старая сборка мода. Ему нужно обновиться."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host sent an identity challenge this build cannot read."
+msgstr "Хост прислал запрос проверки личности, который эта сборка не читает."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host stopped sending the world it owed, or the connection stopped delivering it."
+msgstr "Хост перестал отправлять мир, или соединение перестало его доставлять."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host was busy, and this connection was the slowest to prove itself."
+msgstr "Хост был занят, и это соединение дольше всех подтверждало себя."
+
+#: src/coop/creatures/kerfur_command_answer.cpp
+msgid "The host will run that kerfur command in a moment."
+msgstr "Хост выполнит эту команду для керфура через мгновение."
+
+#: src/ui/build_update_dialog.cpp
+msgid "The host's build is installed. Quit the game and start it again, then join this host. Your previous build is kept beside it as main.dll.old."
+msgstr "Сборка хоста установлена. Выйдите из игры, запустите ее снова и подключитесь к хосту. Предыдущая сборка сохранена рядом как main.dll.old."
+
+#: src/ui/build_update_dialog.cpp
+msgid "The host's build was not installed. Your own build is unchanged."
+msgstr "Сборка хоста не установлена. Ваша сборка не изменена."
+
+#: src/coop/cheats/cheat_request.cpp
+msgid "The host's game cannot spawn that item."
+msgstr "Игра хоста не может заспавнить этот предмет."
+
+#: src/coop/cheats/cheat_request.cpp
+msgid "The host's game has no such event."
+msgstr "В игре хоста нет такого события."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host's world arrived damaged and could not be used."
+msgstr "Мир хоста пришел поврежденным и не может быть использован."
+
+#: src/coop/net/end_reason.cpp
+msgid "The host's world would not load on this machine."
+msgstr "Мир хоста не загрузился на этом ПК."
+
+#: src/coop/net/end_reason.cpp
+msgid "The identity proof did not arrive in time."
+msgstr "Подтверждение личности не пришло вовремя."
+
+#: src/coop/net/end_reason.cpp
+msgid "The join failed before it started. The log has the error."
+msgstr "Подключение сорвалось еще до начала. Ошибка записана в лог."
+
+#: src/coop/props/prop_tool_flags.cpp
+msgid "The properties tool cannot change that in multiplayer"
+msgstr "Инструмент свойств не может изменить это в мультиплеере"
+
+#: src/coop/props/remover_request.cpp
+msgid "The remover cannot remove that in multiplayer"
+msgstr "Удалятор не может удалить это в мультиплеере"
+
+#: src/coop/bug_report/report_bundle.cpp
+msgid "The report could not be made."
+msgstr "Не удалось создать отчет."
+
+#: src/coop/net/end_reason.cpp
+msgid "The server is full."
+msgstr "Сервер полон."
+
+#: src/coop/net/end_reason.cpp
+msgid "The server list gave a bad address for this host."
+msgstr "Список серверов выдал неверный адрес этого хоста."
+
+#: src/ui/cheat_access_pane.cpp
+msgid "The setting is saved with your other server settings and is also under Administration > Server settings."
+msgstr "Настройка сохраняется вместе с остальными настройками сервера и также доступна в Администрирование > Настройки сервера."
+
+#: src/coop/net/end_reason.cpp
+msgid "The signaling server could not reach the host."
+msgstr "Сервер сигнализации не смог связаться с хостом."
+
+#: src/coop/net/end_reason.cpp
+msgid "The transport handshake with the host failed."
+msgstr "Транспортное рукопожатие с хостом не удалось."
+
+#: src/ui/cheat_world_pane.cpp
+msgid "The world clock is not available yet -- enter a world."
+msgstr "Часы мира еще недоступны -- зайдите в мир."
+
+#: src/ui/admin_panel.cpp src/ui/scoreboard.cpp
+msgid "Their identity is not proved yet."
+msgstr "Их личность еще не подтверждена."
+
+#: src/ui/game_build_dialog.cpp
+#, c-format
+msgid "This Multivoid (b%1$s) is made for VOTV %2$s. Your game is VOTV %3$s, a newer version."
+msgstr "Этот Multivoid (b%1$s) создан для VOTV %2$s. У вас VOTV %3$s -- более новая версия."
+
+#: src/ui/game_build_dialog.cpp
+#, c-format
+msgid "This Multivoid (b%1$s) is made for VOTV %2$s. Your game is VOTV %3$s, an older version."
+msgstr "Этот Multivoid (b%1$s) создан для VOTV %2$s. У вас VOTV %3$s -- более старая версия."
+
+#: src/ui/game_build_dialog.cpp
+#, c-format
+msgid "This Multivoid (b%1$s) is made for VOTV %2$s. Your game is a version it has not been tested on."
+msgstr "Этот Multivoid (b%1$s) создан для VOTV %2$s. На вашей версии игры он не тестировался."
+
+#: src/ui/build_update_dialog.cpp
+#, c-format
+msgid "This host runs a different Multivoid build (b%1$d, %2$s). Your game can download it from the host (%3$.0f MB) and use it from the next start of the game. Your current build is kept."
+msgstr "У этого хоста другая сборка Multivoid (b%1$d, %2$s). Игра может скачать ее с хоста (%3$.0f MB) и использовать со следующего запуска. Текущая сборка сохранится."
+
+#: src/ui/build_update_dialog.cpp
+msgid "This is NOT an official release. It is whatever this host built, and it will run on your PC with full access. Accept it only from someone you trust."
+msgstr "Это НЕ официальный релиз. Это сборка этого хоста, и она будет работать на вашем ПК с полным доступом. Принимайте ее только от того, кому доверяете."
+
+#: src/ui/config_review_panel.cpp
+msgid "This key holds your body skin -- if the winning value is not the one you expect, keep the other line."
+msgstr "Этот ключ хранит скин тела -- если применено не то значение, оставьте другую строку."
+
+#: src/ui/config_review_panel.cpp
+#, c-format
+msgid "This launch runs on environment overrides and built-in defaults; the settings that refuse instead of falling back (%s) refuse what they govern until the file can be read."
+msgstr "Этот запуск работает на переопределениях окружения и значениях по умолчанию; строгие настройки (%s) отклоняют свои операции, пока файл не удастся прочитать."
+
+#: src/coop/net/end_reason.cpp
+msgid "This machine asked the host for its world a second time in one visit, which this game never does."
+msgstr "Этот ПК запросил мир у хоста второй раз за один визит, чего игра никогда не делает."
+
+#: src/coop/net/end_reason.cpp
+msgid "This machine has no working connection to the signaling server, so the host could not be dialled."
+msgstr "У этого ПК нет рабочего соединения с сервером сигнализации, поэтому не удалось дозвониться до хоста."
+
+#: src/coop/net/end_reason.cpp
+msgid "This machine sent the host more than a player can. Wait ten minutes before joining again."
+msgstr "Этот ПК отправил хосту больше данных, чем может игрок. Подождите десять минут перед повторным входом."
+
+#: src/coop/net/end_reason.cpp
+msgid "This machine told the host its world was ready far more often than a join does."
+msgstr "Этот ПК сообщал хосту о готовности мира гораздо чаще, чем бывает при входе."
+
+#: src/ui/world_rules_panel.cpp
+msgid ""
+"This rule is achievement-locked!\n"
+"Unlock this rule by getting following achievements:"
+msgstr ""
+"Это правило заблокировано достижениями!\n"
+"Откройте его, получив следующие достижения:"
+
+#: src/ui/world_rules_panel.cpp
+#, c-format
+msgid ""
+"This rule is day-locked!\n"
+"Unlock this rule by playing past day %d"
+msgstr ""
+"Это правило заблокировано по дням!\n"
+"Откройте его, доиграв до дня %d"
+
+#: src/coop/net/end_reason.cpp
+msgid "This server admits only the official Multivoid build. Install the official release (the whole zip)."
+msgstr "Этот сервер принимает только официальную сборку Multivoid. Установите официальный релиз (весь zip)."
+
+#: src/ui/server_settings_pane.cpp
+msgid "This server has no settings to change here."
+msgstr "У этого сервера здесь нет изменяемых настроек."
+
+#: src/coop/net/end_reason.cpp
+msgid "This server needs a password, and nothing told this machine which host it was dialling."
+msgstr "Этому серверу нужен пароль, но ничего не указало, к какому хосту шло подключение."
+
+#: src/coop/net/end_reason.cpp
+msgid "This server needs a password."
+msgstr "Этому серверу нужен пароль."
+
+#: src/coop/net/end_reason.cpp
+msgid "This server runs a modified (unofficial) Multivoid build and admits only modified builds."
+msgstr "На этом сервере измененная (неофициальная) сборка Multivoid, и он принимает только такие же."
+
+#: src/ui/voice_panel.cpp
+msgid "Threshold"
+msgstr "Порог"
+
+#: src/ui/voice_panel.cpp
+msgid "Threshold near 0 dB -- the mic will almost never trigger. Try -50 dB."
+msgstr "Порог близко к 0 dB -- микрофон почти не сработает. Попробуйте -50 dB."
+
+#: src/ui/config_review_panel.cpp
+#, c-format
+msgid "Tidied: %1$d duplicate line(s) merged, %2$d setting(s) placed under their sections, %3$d unknown/invalid line(s) commented out. Anything still listed above needs a choice or can't be fixed from the file."
+msgstr "Приведено в порядок: %1$d дубл. строк объединено, %2$d настроек перенесено в свои разделы, %3$d неизвестных/неверных строк закомментировано. Все, что осталось выше, требует выбора или не исправляется автоматически."
+
+#: src/ui/config_review_panel.cpp
+msgid "Tidy up multivoid.ini"
+msgstr "Привести в порядок multivoid.ini"
+
+#: src/coop/cheats/cheat_request.cpp
+msgid "Too fast -- wait a moment."
+msgstr "Слишком быстро -- подождите немного."
+
+#: src/coop/props/container_act_request.cpp src/coop/props/prop_act_request.cpp
+msgid "Too many actions at once, try again."
+msgstr "Слишком много действий сразу, попробуйте снова."
+
+#: src/coop/net/end_reason.cpp
+msgid "Too many connections from you in a short time. Try again shortly."
+msgstr "Слишком много подключений за короткое время. Попробуйте чуть позже."
+
+#: src/coop/creatures/kerfur_command_answer.cpp
+msgid "Too many kerfur commands at once, try again."
+msgstr "Слишком много команд для керфура сразу, попробуйте снова."
+
+#: src/coop/net/end_reason.cpp
+msgid "Too many password attempts. Try again in ten minutes."
+msgstr "Слишком много попыток ввода пароля. Попробуйте через десять минут."
+
+#: src/ui/player_tools_pane.cpp
+msgid "Tools the host grants"
+msgstr "Инструменты от хоста"
+
+#: src/ui/cheat_events_pane.cpp
+msgid "Trigger a game event. 'day N' is the day it unlocks; the blue time is when the game schedules it."
+msgstr "Запустить игровое событие. 'day N' -- день открытия; синее время -- когда игра планирует его."
+
+#: src/coop/props/container_act_request.cpp
+msgid "Try again in a moment."
+msgstr "Попробуйте через мгновение."
+
+#: include/coop/commands/command_dispatcher.h
+msgid "Type /help for the commands."
+msgstr "Введите /help для списка команд."
+
+#: src/ui/browser_input_screens.cpp
+msgid "Type a name first."
+msgstr "Сначала введите имя."
+
+#: src/ui/browser_input_screens.cpp
+msgid "Type an address first -- host or host:port."
+msgstr "Сначала введите адрес -- host или host:port."
+
+#: src/ui/browser_input_screens.cpp
+msgid "Type the password this server was locked with."
+msgstr "Введите пароль этого сервера."
+
+#: src/coop/dev/event_trigger.cpp
+msgid "UFO drops a body (ufoDropper_body_C)"
+msgstr "НЛО сбрасывает тело (ufoDropper_body_C)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "UFO drops a body (window variant)"
+msgstr "НЛО сбрасывает тело (вариант с окном)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "UFO drops a car (ufoDropper_car_C)"
+msgstr "НЛО сбрасывает машину (ufoDropper_car_C)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "UFO drops a tank + pig"
+msgstr "НЛО сбрасывает танк + свинью"
+
+#: src/ui/dev_menu.cpp
+msgid "UI size"
+msgstr "Размер интерфейса"
+
+#: src/ui/game_build_dialog.cpp
+msgid "UNTESTED GAME VERSION"
+msgstr "НЕПРОВЕРЕННАЯ ВЕРСИЯ ИГРЫ"
+
+#: src/ui/config_review_panel.cpp
+msgid "Unknown settings (nothing reads these)"
+msgstr "Неизвестные настройки (ничего их не читает)"
+
+#: src/ui/player_tools_pane.cpp
+msgid "Unstuck"
+msgstr "Застрял"
+
+#: src/ui/net_stats_panel.cpp
+#, c-format
+msgid "Up:    %1$s now,  %2$s total,  %3$llu packet"
+msgid_plural "Up:    %1$s now,  %2$s total,  %3$llu packets"
+msgstr[0] "Исх.:  %1$s сейчас,  %2$s всего,  %3$llu пакет"
+msgstr[1] "Исх.:  %1$s сейчас,  %2$s всего,  %3$llu пакета"
+msgstr[2] "Исх.:  %1$s сейчас,  %2$s всего,  %3$llu пакетов"
+
+#: src/ui/server_browser_actions.cpp
+msgid "Update list"
+msgstr "Обновить список"
+
+#: src/ui/game_build_dialog.cpp
+#, c-format
+msgid "Update the game to VOTV %1$s."
+msgstr "Обновите игру до VOTV %1$s."
+
+#: src/ui/game_build_dialog.cpp
+#, c-format
+msgid "Update the game, or use Multivoid b%1$s, the last build for VOTV %2$s."
+msgstr "Обновите игру или используйте Multivoid b%1$s -- последнюю сборку для VOTV %2$s."
+
+#: src/ui/scoreboard.cpp
+msgid "V: voice settings"
+msgstr "V: настройки голоса"
+
+#: src/ui/world_rules_panel.cpp
+msgid "Value"
+msgstr "Значение"
+
+#: src/ui/config_review_panel.cpp
+msgid "Values that could not be used"
+msgstr "Значения, которые не удалось применить"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "Version: %1$s%2$s"
+msgstr "Версия: %1$s%2$s"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "Version: %1$s%2$s  -- built for a different game version"
+msgstr "Версия: %1$s%2$s  -- собрано для другой версии игры"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "Version: %1$s%2$s  -- the host must update"
+msgstr "Версия: %1$s%2$s  -- хосту нужно обновиться"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "Version: %1$s%2$s  -- the host's game is VOTV %3$s"
+msgstr "Версия: %1$s%2$s  -- у хоста VOTV %3$s"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "Version: %1$s%2$s  -- you must update"
+msgstr "Версия: %1$s%2$s  -- вам нужно обновиться"
+
+#: src/ui/voice_panel.cpp
+msgid "Voice activation"
+msgstr "Активация голосом"
+
+#: src/ui/voice_panel.cpp
+msgid "Voice chat"
+msgstr "Голосовой чат"
+
+#: src/ui/voice_panel.cpp
+#, c-format
+msgid "Voice chat is turned off (%s=0 in multivoid.ini). Set it to 1 and restart the game to use voice."
+msgstr "Голосовой чат выключен (%s=0 в multivoid.ini). Задайте 1 и перезапустите игру, чтобы включить голос."
+
+#: src/ui/scoreboard.cpp
+msgid "Voice connected (click for volume)"
+msgstr "Голос подключен (клик для громкости)"
+
+#: src/ui/voice_icons.cpp
+msgid "Voice disconnected"
+msgstr "Голос отключен"
+
+#: src/ui/voice_icons.cpp
+msgid "Voice off"
+msgstr "Голос выкл."
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Voice range"
+msgstr "Дальность голоса"
+
+#: src/ui/voice_panel.cpp
+#, c-format
+msgid "Voice range: %s"
+msgstr "Дальность голоса: %s"
+
+#: src/ui/voice_panel.cpp
+#, c-format
+msgid "Voice range: %s (set by the host)"
+msgstr "Дальность голоса: %s (задано хостом)"
+
+#: src/ui/voice_panel.cpp
+#, c-format
+msgid "Voice range: %s (your server's; multivoid.ini until the settings page)"
+msgstr "Дальность голоса: %s (вашего сервера; в multivoid.ini до открытия настроек)"
+
+#: src/ui/voice_panel.cpp
+msgid "Voice volume"
+msgstr "Громкость голоса"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "Waiting for the %s list..."
+msgstr "Ожидание списка %s..."
+
+#: src/ui/loading_screen.cpp
+msgid "Waiting for the host to capture its world"
+msgstr "Ожидание снимка мира от хоста"
+
+#: src/ui/loading_screen.cpp
+msgid "Waiting for the host's world"
+msgstr "Ожидание мира хоста"
+
+#: src/coop/dev/event_trigger.cpp src/ui/cheat_world_pane.cpp
+msgid "Weather"
+msgstr "Погода"
+
+#: src/ui/bug_report_pane.cpp
+msgid "What happened"
+msgstr "Что произошло"
+
+#: src/ui/bug_report_pane.cpp
+msgid "What you expected"
+msgstr "Что ожидалось"
+
+#: src/ui/admin_panel.cpp
+msgid "When"
+msgstr "Когда"
+
+#: include/coop/config/config_registry_rows.inc
+msgid "When on, the world speeds up during sleep only when every connected player in the world is asleep. Off by default (the host's sleep speeds up the world as in single player)."
+msgstr "Если включено, мир ускоряется во время сна, только когда спят все подключенные игроки. По умолчанию выкл. (как в одиночной игре -- по сну хоста)."
+
+#: src/ui/voice_icons.cpp
+msgid "Whispering"
+msgstr "Шепот"
+
+#: src/coop/dev/event_trigger.cpp src/ui/dev_menu.cpp
+msgid "World"
+msgstr "Мир"
+
+#: src/ui/world_rules_panel.cpp
+msgid "World rules unavailable (still loading?)."
+msgstr "Правила мира недоступны (еще загружаются?)."
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "World: %s"
+msgstr "Мир: %s"
+
+#: src/coop/net/end_reason.cpp
+msgid "Wrong password."
+msgstr "Неверный пароль."
+
+#: src/coop/net/end_reason.cpp
+msgid "You are banned from this server."
+msgstr "Вы забанены на этом сервере."
+
+#: src/coop/props/prop_tool_flags.cpp
+msgid "You are not holding a toolgun"
+msgstr "Вы не держите тулган"
+
+#: src/coop/creatures/kerfur_command_answer.cpp
+msgid "You are too far from that kerfur."
+msgstr "Вы слишком далеко от этого керфура."
+
+#: src/ui/game_build_dialog.cpp
+msgid "You can play anyway. This message will not show again for this game version."
+msgstr "Можно играть и так. Для этой версии игры сообщение больше не появится."
+
+#: src/coop/props/prop_act_request.cpp
+msgid "You can't do that with this item."
+msgstr "С этим предметом так нельзя."
+
+#: src/coop/props/prop_tool_flags.cpp src/coop/props/remover_request.cpp
+msgid "You can't see that from there"
+msgstr "Отсюда этого не видно"
+
+#: src/coop/net/end_reason.cpp
+msgid "You were sent to the crematorium."
+msgstr "Вас отправили в крематорий."
+
+#: src/ui/config_review_panel.cpp
+#, c-format
+msgid "Your body skin (%s) could not be saved to multivoid.ini this launch -- it is temporary for this session. Fix whatever keeps the file from being read or saved (a lock from an editor or antivirus, permissions, or a file saved as UTF-16); nothing is lost once a launch can save again."
+msgstr "Скин тела (%s) не удалось сохранить в multivoid.ini при этом запуске -- он действует только в этой сессии. Устраните причину блокировки чтения или записи (редактор, антивирус, права или кодировка UTF-16); потом все снова будет сохраняться."
+
+#: src/ui/skins_panel.cpp
+msgid "Your body skin -- what YOU see looking down and what OTHERS see. Saved to multivoid.ini; restored on rejoin."
+msgstr "Скин тела -- то, что ВЫ видите под собой и что видят ДРУГИЕ. Сохраняется в multivoid.ini и восстанавливается при входе."
+
+#: src/coop/net/end_reason.cpp
+msgid "Your connection presented no key identity."
+msgstr "Ваше соединение не предоставило ключ личности."
+
+#: src/coop/net/end_reason.cpp
+msgid "Your game could not leave this world for the main menu."
+msgstr "Игра не смогла выйти из этого мира в главное меню."
+
+#: src/coop/net/end_reason.cpp
+msgid "Your game loaded the world but never finished settling into it."
+msgstr "Игра загрузила мир, но так и не завершила вход в него."
+
+#: src/coop/net/end_reason.cpp
+msgid "Your identity changed during the exchange."
+msgstr "Ваша личность изменилась во время обмена."
+
+#: src/coop/net/end_reason.cpp
+msgid "Your identity proof did not verify."
+msgstr "Ваше подтверждение личности не прошло проверку."
+
+#: src/ui/scoreboard.cpp
+msgid "Your mic is muted -- click to unmute"
+msgstr "Микрофон выключен -- нажмите, чтобы включить"
+
+#: src/coop/net/end_reason.cpp
+msgid "Your mod build differs from the host's."
+msgstr "Ваша сборка мода отличается от сборки хоста."
+
+#: src/ui/browser_input_screens.cpp
+msgid "Your name"
+msgstr "Ваше имя"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "Your name: %s"
+msgstr "Ваше имя: %s"
+
+#: src/coop/net/end_reason.cpp
+msgid "Your net.ice setting could not be read as all or relay. Set it to one of them in multivoid.ini, or make the file readable."
+msgstr "Не удалось прочитать net.ice как all или relay. Задайте одно из значений в multivoid.ini или сделайте файл доступным для чтения."
+
+#: src/coop/net/end_reason.cpp
+msgid "Your net.ice=relay allows only a relayed connection, and this session has no relay server."
+msgstr "Ваш net.ice=relay допускает только ретрансляцию, но у этой сессии нет ретранслятора."
+
+#: src/coop/net/end_reason.cpp
+msgid "Your net.ice=relay keeps your address from other players, and a direct connection would show it to the host. Join a lobby that is not direct, or remove net.ice from multivoid.ini."
+msgstr "Ваш net.ice=relay скрывает ваш адрес от других игроков, а прямое подключение показало бы его хосту. Зайдите в непрямое лобби или уберите net.ice из multivoid.ini."
+
+#: src/ui/scoreboard.cpp
+#, c-format
+msgid "Your player id %s"
+msgstr "Ваш ID игрока: %s"
+
+#: src/ui/cheat_access_pane.cpp
+msgid "Your players now see Items, Economy and Events under Player tools. Each use is a request you check and run: it is logged on your machine and shown in your chat. Story events and anything that moves players stay yours alone."
+msgstr "Игроки теперь видят Предметы, Экономику и События в разделе Инструменты игрока. Каждое действие вы проверяете и выполняете: оно пишется в лог и чат. Сюжетные события и перемещение игроков остаются только у вас."
+
+#: src/ui/cheat_events_pane.cpp
+msgid "[ARMED - walk in]"
+msgstr "[ГОТОВО - войдите]"
+
+#: src/ui/cheat_events_pane.cpp
+msgid "[FIRED]"
+msgstr "[СРАБОТАЛО]"
+
+#: src/ui/cheat_events_pane.cpp
+msgid "[volume ?]"
+msgstr "[громк. ?]"
+
+#: src/ui/cheat_events_pane.cpp
+msgid "[volume-gated]"
+msgstr "[по громкости]"
+
+#: src/ui/cheat_events_pane.cpp
+msgid "ambient"
+msgstr "фоновый"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "anti-gravity (gated isPhysicalEvents)"
+msgstr "антигравитация (при isPhysicalEvents)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ariral 'sus' interaction (per-player)"
+msgstr "интеракция ариралов 'sus' (на игрока)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ariral ATV repair (toolbox)"
+msgstr "арирал чинит ATV (ящик с инструментами)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ariral refuels the ATV"
+msgstr "арирал заправляет ATV"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ariral satellite signal"
+msgstr "спутниковый сигнал ариралов"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ariral signal (forceObjects)"
+msgstr "сигнал ариралов (forceObjects)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ariral speak message (forceObjects)"
+msgstr "сообщение ариралов (forceObjects)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ariral throws SPIKED food (bad tier)"
+msgstr "арирал бросает ИСПОРЧЕННУЮ еду (плохой ур.)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ariral throws a drive prop (good tier)"
+msgstr "арирал бросает дискету (хороший ур.)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ariral throws a food prop (good tier)"
+msgstr "арирал бросает еду (хороший ур.)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ariral throws an EXPLOSIVE drive (bad tier)"
+msgstr "арирал бросает ВЗРЫВНУЮ дискету (плохой ур.)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "ariral treehouse build stage 0"
+msgstr "постройка дома на дереве ариралов: этап 0"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "arms a wisp_C swarm"
+msgstr "заряжает рой wisp_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "arms arirShip_C (radio-tower ariral ship)"
+msgstr "заряжает arirShip_C (корабль ариралов у радиовышки)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "arms prop_arirEgg_C"
+msgstr "заряжает prop_arirEgg_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "arms prop_cookiebox_C"
+msgstr "заряжает prop_cookiebox_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "arms the piramid structure"
+msgstr "заряжает структуру пирамиды"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "arms the warning obelisk + alarms"
+msgstr "заряжает обелиск тревоги + сирены"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "bad sun (mainGamemode.'Spawn Bad Sun')"
+msgstr "плохое солнце (mainGamemode.'Spawn Bad Sun')"
+
+#: src/ui/admin_panel.cpp
+msgid "banned"
+msgstr "забанен"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "boar invasion (90 min)"
+msgstr "нашествие кабанов (90 мин)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "bottom-hole controller"
+msgstr "контроллер нижней дыры"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "breaks the Romeo/Sierra servers"
+msgstr "ломает серверы Romeo/Sierra"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "breaks the Victor servers"
+msgstr "ломает серверы Victor"
+
+#: src/coop/bug_report/report_files.cpp
+msgid "could not be read"
+msgstr "не удалось прочитать"
+
+#: src/ui/skins_panel.cpp
+#, c-format
+msgid "current: %s"
+msgstr "текущее: %s"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "day"
+msgstr "день"
+
+#: src/ui/cheat_events_pane.cpp
+#, c-format
+msgid "day %d"
+msgstr "день %d"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "day-47 END (roar; alphaFinish gate)"
+msgstr "ФИНАЛ дня 47 (рев; порог alphaFinish)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "daynightCycle.causeRain(false)"
+msgstr "daynightCycle.causeRain(false)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "daynightCycle.causeRain(true)"
+msgstr "daynightCycle.causeRain(true)"
+
+#: src/ui/server_browser_panels.cpp
+msgid "direct"
+msgstr "прямое"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "door keypad guessed (event_passwordGuesser_C)"
+msgstr "взлом кодовой двери (event_passwordGuesser_C)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "drops a croissant + the enacros note"
+msgstr "сбрасывает круассан + записку enacros"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "drops sushi + the enasus note"
+msgstr "сбрасывает суши + записку enasus"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "event_crys"
+msgstr "event_crys"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "explosive gascans (event_funnyGascans_C)"
+msgstr "взрывные канистры (event_funnyGascans_C)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "forceObjects += looker"
+msgstr "forceObjects += looker"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "forceObjects += looker (sky)"
+msgstr "forceObjects += looker (небо)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "forceObjects += looker (window)"
+msgstr "forceObjects += looker (окно)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "graffiti decal variant 0 (grime_arirGraffiti_C)"
+msgstr "декаль граффити вариант 0 (grime_arirGraffiti_C)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "graffiti decal variant 1"
+msgstr "декаль граффити вариант 1"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "graffiti decal variant 2"
+msgstr "декаль граффити вариант 2"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "graffiti decal variant 3"
+msgstr "декаль граффити вариант 3"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "graffiti decal variant 4"
+msgstr "декаль граффити вариант 4"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "graffiti decal variant 5"
+msgstr "декаль граффити вариант 5"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "graffiti decal variant 6"
+msgstr "декаль граффити вариант 6"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "gray forest invasion controller"
+msgstr "контроллер вторжения серого леса"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "h"
+msgstr "ч"
+
+#: src/ui/browser_input_screens.cpp
+msgid "host or host:port"
+msgstr "host или host:port"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "lights turn off (event_lightsTurnoffer_C)"
+msgstr "выключение света (event_lightsTurnoffer_C)"
+
+#: src/ui/cheat_world_pane.cpp
+msgid "m"
+msgstr "мин"
+
+#: src/ui/config_review_panel.cpp
+msgid "multivoid.ini could not be read"
+msgstr "не удалось прочитать multivoid.ini"
+
+#: src/ui/config_review_panel.cpp
+msgid "multivoid.ini could not be read earlier this launch (a zero byte or a UTF-16 byte-order mark) and reads now. Settings read while it could not used their defaults; restart so every setting reads the file."
+msgstr "multivoid.ini не читался ранее при этом запуске (нулевой байт или BOM UTF-16), а теперь читается. Непрочитанные настройки использовали значения по умолчанию; перезапустите игру."
+
+#: src/ui/config_review_panel.cpp
+msgid "multivoid.ini could not be read earlier this launch (locked or failing) and reads now. Settings read while it could not used their defaults; restart so every setting reads the file."
+msgstr "multivoid.ini не читался ранее при этом запуске (был заблокирован или недоступен), а теперь читается. Непрочитанные настройки использовали значения по умолчанию; перезапустите игру."
+
+#: src/ui/config_review_panel.cpp
+msgid "multivoid.ini exists but could not be read (locked or failing)."
+msgstr "multivoid.ini существует, но не читается (заблокирован или ошибка доступа)."
+
+#: src/ui/config_review_panel.cpp
+msgid "multivoid.ini holds a zero byte or starts with a UTF-16 byte-order mark, as a file saved as UTF-16 (\"Unicode\") does. Save it again as UTF-8."
+msgstr "multivoid.ini содержит нулевой байт или начинается с BOM UTF-16, как файл, сохраненный в UTF-16 (\"Unicode\"). Пересохраните его в UTF-8."
+
+#: src/ui/config_review_panel.cpp
+#, c-format
+msgid ""
+"multivoid.ini was checked against the known settings at launch.\n"
+"Nothing was changed automatically -- broken values fall back to\n"
+"their defaults for this session, except the settings that refuse\n"
+"instead (%s). The buttons below edit the file only when you click\n"
+"them. This notice returns next launch while anything is still off."
+msgstr ""
+"multivoid.ini проверен по известным настройкам при запуске.\n"
+"Ничего автоматически не менялось -- неверные значения сброшены\n"
+"к значениям по умолчанию на эту сессию, кроме строгих настроек\n"
+"(%s). Кнопки ниже правят файл только по нажатию.\n"
+"Это уведомление вернется при следующем запуске, пока ошибки есть."
+
+#: src/ui/link_format.cpp
+msgid "n/a"
+msgstr "н/д"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "noiser_C x3 (alien noises)"
+msgstr "noiser_C x3 (инопланетные звуки)"
+
+#: src/ui/admin_panel.cpp
+msgid "not blocked"
+msgstr "не заблокировано"
+
+#: src/coop/bug_report/report_files.cpp
+msgid "not present"
+msgstr "отсутствует"
+
+#: src/ui/server_settings_pane.cpp
+#, c-format
+msgid "now: %s"
+msgstr "сейчас: %s"
+
+#: src/ui/scoreboard.cpp
+msgid "offline"
+msgstr "офлайн"
+
+#: src/ui/admin_panel.cpp
+msgid "other build"
+msgstr "другая сборка"
+
+#: src/ui/server_browser_panels.cpp
+msgid "p2p"
+msgstr "p2p"
+
+#: src/ui/browser_input_screens.cpp
+msgid "password"
+msgstr "пароль"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "per-player false-enter scare"
+msgstr "скример ложного входа (на игрока)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "per-player gray hallucination"
+msgstr "галлюцинация серого (на игрока)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "per-player mannequin scare"
+msgstr "скример манекена (на игрока)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "per-player toe-stab scare"
+msgstr "скример удара пальцем ноги (на игрока)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "per-player vent scare"
+msgstr "скример вентиляции (на игрока)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "picnic signal (forceObjects)"
+msgstr "сигнал пикника (forceObjects)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "piramid signal (forceObjects)"
+msgstr "сигнал пирамиды (forceObjects)"
+
+#: src/ui/net_stats_panel.cpp
+#, c-format
+msgid "pkt/s  %1$.0f in   %2$.0f out"
+msgstr "пак/с  %1$.0f вх.   %2$.0f исх."
+
+#: src/coop/dev/event_trigger.cpp
+msgid "places the picnic props"
+msgstr "размещает реквизит пикника"
+
+#: src/ui/admin_panel.cpp
+msgid "reason (shown in the Banned list)"
+msgstr "причина (видна в списке банов)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "red-sky ambience (mainGamemode.spawnRedSky)"
+msgstr "красное небо (mainGamemode.spawnRedSky)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "removes the picnic props"
+msgstr "убирает реквизит пикника"
+
+#: src/ui/cheat_events_pane.cpp
+msgid "rep-gated"
+msgstr "по репутации"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "rockThrower_C x3 (rocks at window)"
+msgstr "rockThrower_C x3 (камни в окно)"
+
+#: src/ui/chat_input.cpp
+msgid "say:"
+msgstr "сказать:"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "shooting-star/meteor emitter (eff_shootingStar_rain)"
+msgstr "излучатель метеоров/падающих звезд (eff_shootingStar_rain)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "sleep/dream (trigger_bedEvent)"
+msgstr "сон/кошмар (trigger_bedEvent)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "solar sky/light flash + boom"
+msgstr "солнечная вспышка/свет + грохот"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns alienJump_C"
+msgstr "спавнит alienJump_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns arirBusterSpawner_C"
+msgstr "спавнит arirBusterSpawner_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns arirTrasher_C"
+msgstr "спавнит arirTrasher_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns begoExplosion_C x4"
+msgstr "спавнит begoExplosion_C x4"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns event_vaccine_C"
+msgstr "спавнит event_vaccine_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns hillRollerSpawner_C"
+msgstr "спавнит hillRollerSpawner_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns kocker_C (vent banging)"
+msgstr "спавнит kocker_C (стук в вентиляции)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns morningUfo_C"
+msgstr "спавнит morningUfo_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns npc_arirFollower_C"
+msgstr "спавнит npc_arirFollower_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns oilStainSpawn_C x8"
+msgstr "спавнит oilStainSpawn_C x8"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns prop_bombbox_C"
+msgstr "спавнит prop_bombbox_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns prop_cookiebox_C (gift)"
+msgstr "спавнит prop_cookiebox_C (подарок)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns saltpile_C (salt heart)"
+msgstr "спавнит saltpile_C (соляное сердце)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns soltomiaCleaning_C"
+msgstr "спавнит soltomiaCleaning_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns tentacleBallsFollower_C"
+msgstr "спавнит tentacleBallsFollower_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns the dreambase + pivots"
+msgstr "спавнит базу снов + опорные точки"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns the rozitBorg mothership"
+msgstr "спавнит материнский корабль rozitBorg"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "spawns ventCrawler_C"
+msgstr "спавнит ventCrawler_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "superEgger_C invasion"
+msgstr "вторжение superEgger_C"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "teleports the triggering player"
+msgstr "телепортирует вызвавшего игрока"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "terminal types commands (event_consoleWrite_C)"
+msgstr "терминал сам вводит команды (event_consoleWrite_C)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "the 'peace' signal (forceObjects)"
+msgstr "сигнал 'мир' (forceObjects)"
+
+#: src/ui/loading_screen.cpp
+msgid "the host"
+msgstr "хост"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "thick rolling fog NOW (weatherFogController_C, 5-20 min)"
+msgstr "густой ползущий туман СЕЙЧАС (weatherFogController_C, 5-20 мин)"
+
+#: src/ui/admin_panel.cpp
+msgid "this player"
+msgstr "этот игрок"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "trash props at doorways"
+msgstr "мусор у дверных проемов"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "treehouse build stage 1"
+msgstr "постройка дома на дереве: этап 1"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "treehouse build stage 2"
+msgstr "постройка дома на дереве: этап 2"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "treehouse build stage 3"
+msgstr "постройка дома на дереве: этап 3"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "treehouse build stage 4"
+msgstr "постройка дома на дереве: этап 4"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "treehouse build stage 5 (final)"
+msgstr "постройка дома на дереве: этап 5 (финал)"
+
+#: src/coop/dev/event_trigger.cpp
+msgid "treehouse kidnapping (sleep -> teleport)"
+msgstr "похищение у дома на дереве (сон -> телепорт)"
+
+#: src/ui/cheat_events_pane.cpp
+msgid "trigger"
+msgstr "запуск"
+
+#: src/ui/console.cpp
+msgid "type a command -- 'help'"
+msgstr "введите команду -- 'help'"
+
+#: src/ui/server_browser_panels.cpp
+msgid "unknown"
+msgstr "неизвестно"
+
+#: src/ui/voice_panel.cpp
+msgid "unlimited"
+msgstr "без ограничений"
+
+#: src/ui/server_browser_panels.cpp
+#, c-format
+msgid "updated %ds ago"
+msgstr "обновлено %d с назад"
+
+#: src/ui/server_browser_panels.cpp
+msgid "updated just now"
+msgstr "обновлено только что"
+
+#: src/ui/scoreboard.cpp
+#, c-format
+msgid "volume %.2fx"
+msgstr "громкость %.2fx"
+
+#: src/coop/bug_report/report_files.cpp
+msgid "written by a build with another log format"
+msgstr "записано сборкой с другим форматом лога"
+
+#: src/ui/browser_input_screens.cpp
+msgid "your name"
+msgstr "ваше имя"
+
+#: src/ui/scoreboard.cpp
+msgctxt "cremate"
+msgid "Send to the crematorium"
+msgstr "Отправить в крематорий"
+
+#: src/ui/server_settings_pane.cpp
+msgctxt "f1"
+msgid "Apply"
+msgstr "Применить"
+
+#: src/ui/admin_panel.cpp
+msgctxt "f1"
+msgid "Ban"
+msgstr "Забанить"
+
+#: src/ui/admin_panel.cpp
+msgctxt "f1"
+msgid "Ban..."
+msgstr "Бан..."
+
+#: src/ui/admin_panel.cpp
+msgctxt "f1"
+msgid "Cancel"
+msgstr "Отмена"
+
+#: src/ui/admin_panel.cpp
+msgctxt "f1"
+msgid "Kick"
+msgstr "Кикнуть"
+
+#: src/ui/world_rules_panel.cpp
+msgctxt "f1"
+msgid "Off"
+msgstr "Выкл"
+
+#: src/ui/world_rules_panel.cpp
+msgctxt "f1"
+msgid "On"
+msgstr "Вкл"
+
+#: src/ui/world_rules_panel.cpp
+msgctxt "f1"
+msgid "Refresh"
+msgstr "Обновить"
+
+#: src/ui/server_settings_pane.cpp
+msgctxt "f1"
+msgid "Reset"
+msgstr "Сбросить"
+
+#: src/ui/admin_panel.cpp
+msgctxt "f1"
+msgid "Send to the crematorium"
+msgstr "Отправить в крематорий"
+
+#: src/ui/admin_panel.cpp
+msgctxt "f1"
+msgid "Teleport"
+msgstr "Телепорт"
+
+#: src/ui/admin_panel.cpp
+msgctxt "f1"
+msgid "Unban"
+msgstr "Разбанить"
+
+#: src/ui/scoreboard.cpp
+msgctxt "hud"
+msgid "Ban"
+msgstr "Забанить"
+
+#: src/ui/loading_screen.cpp src/ui/scoreboard.cpp
+msgctxt "hud"
+msgid "Cancel"
+msgstr "Отмена"
+
+#: src/ui/config_review_panel.cpp
+msgctxt "hud"
+msgid "Dismiss"
+msgstr "Закрыть"
+
+#: src/ui/scoreboard.cpp
+msgctxt "hud"
+msgid "Kick"
+msgstr "Кикнуть"
+
+#: src/ui/build_update_dialog.cpp src/ui/end_reason_dialog.cpp
+msgctxt "hud"
+msgid "OK"
+msgstr "ОК"
+
+#: src/ui/browser_input_screens.cpp src/ui/server_browser_native.cpp
+msgctxt "server_browser"
+msgid "Back"
+msgstr "Назад"
+
+#: src/ui/browser_input_screens.cpp src/ui/server_browser_actions.cpp
+msgctxt "server_browser"
+msgid "Connect"
+msgstr "Подключиться"
+
+#: src/ui/browser_input_screens.cpp
+msgctxt "server_browser"
+msgid "Join"
+msgstr "Войти"
+
+#: src/ui/browser_input_screens.cpp
+msgctxt "server_browser"
+msgid "OK"
+msgstr "ОК"
+
+#: src/coop/session/server_settings_sync.cpp
+msgctxt "setting_value"
+msgid "off"
+msgstr "выкл"
+
+#: src/coop/session/server_settings_sync.cpp
+msgctxt "setting_value"
+msgid "on"
+msgstr "вкл"

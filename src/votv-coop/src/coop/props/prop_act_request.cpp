@@ -10,6 +10,8 @@
 #include "coop/net/session.h"
 #include "coop/player/players_registry.h"
 #include "coop/props/prop_hold.h"
+#include "coop/props/prop_save_data.h"
+#include "coop/props/prop_verb_sync.h"
 #include "coop/props/remote_prop.h"
 #include "coop/session/net_pump.h"
 
@@ -498,8 +500,29 @@ sg::Verdict PreAction(const sg::Call& c, uint8_t row, ActionParams& params, HitP
 }
 
 sg::Verdict PreFood(const sg::Call& c) { return PreAction(c, kFood, g_foodParams, g_foodHit, &FoodDestroys); }
-sg::Verdict PreMre(const sg::Call& c) { return PreAction(c, kMre, g_mreParams, g_mreHit, &MreDestroys); }
+sg::Verdict PreMre(const sg::Call& c) {
+    // B16.2 (RAW-478, RAW-617 #3): delegate client MRE open to host-authoritative prop_verb_sync
+    // so loot rolls/spawns run on the host instead of locally on the client replay.
+    if (coop::prop_verb_sync::InterceptClientAction(c) == sg::Verdict::Cancel) {
+        return sg::Verdict::Cancel;
+    }
+    return PreAction(c, kMre, g_mreParams, g_mreHit, &MreDestroys);
+}
 sg::Verdict PrePills(const sg::Call& c) { return PreAction(c, kPills, g_pillsParams, g_pillsHit, &PillsDestroys); }
+
+// B16.2 (RAW-159): publish non-final soap bar use count after each soap action on the host.
+void OnSoapPost(const sg::Call& c) {
+    coop::net::Session* const s = LinkedSession();
+    if (!s || !s->connected() || s->role() != coop::net::Role::Host || !c.object) return;
+    if (!R::IsLive(c.object)) return;
+    int32_t uses = 0;
+    if (!PU::ReadSoapAmount(c.object, uses)) return;
+    const std::wstring key = ue_wrap::prop::GetInteractableKeyString(c.object);
+    if (!key.empty() && key != L"None") {
+        coop::prop_save_data::Publish(s, c.object, key);
+        UE_LOGI("prop_act: soap '%ls' post uses=%d published", key.c_str(), uses);
+    }
+}
 
 // The replay passes the hand it finds then, not the one captured here: only the hit and the hand item's name travel.
 sg::Verdict PreSoap(const sg::Call& c) {
@@ -527,16 +550,17 @@ struct Watch {
     const ue_wrap::facts::Function& row;
     int tag;
     sg::PreFn pre;
+    sg::PostFn post;
     const char* verb;   // the word for the line a dead watch prints
     WatchState state;
 };
 Watch g_watches[] = {
-    {kRowPocket, kTagPocket, &PrePocket, "take", WatchState::Pending},
-    {kRowHold,   kTagHold,   &PreHold,   "take", WatchState::Pending},
-    {kRowFood,   kTagFood,   &PreFood,   "use",  WatchState::Pending},
-    {kRowMre,    kTagMre,    &PreMre,    "use",  WatchState::Pending},
-    {kRowPills,  kTagPills,  &PrePills,  "use",  WatchState::Pending},
-    {kRowSoap,   kTagSoap,   &PreSoap,   "use",  WatchState::Pending},
+    {kRowPocket, kTagPocket, &PrePocket, nullptr,     "take", WatchState::Pending},
+    {kRowHold,   kTagHold,   &PreHold,   nullptr,     "take", WatchState::Pending},
+    {kRowFood,   kTagFood,   &PreFood,   nullptr,     "use",  WatchState::Pending},
+    {kRowMre,    kTagMre,    &PreMre,    nullptr,     "use",  WatchState::Pending},
+    {kRowPills,  kTagPills,  &PrePills,  nullptr,     "use",  WatchState::Pending},
+    {kRowSoap,   kTagSoap,   &PreSoap,   &OnSoapPost, "use",  WatchState::Pending},
 };
 bool g_watchesSettled = false;
 
@@ -613,7 +637,7 @@ void Install(coop::net::Session* session) {
     // The gate refuses a watch it cannot keep for the process; a refused one is said dead at the settle.
     for (Watch& w : g_watches) {
         if (w.state != WatchState::Pending) continue;
-        w.state = sg::WatchName(w.row, w.tag, w.pre, nullptr) ? WatchState::Registered : WatchState::Refused;
+        w.state = sg::WatchName(w.row, w.tag, w.pre, w.post) ? WatchState::Registered : WatchState::Refused;
     }
 }
 

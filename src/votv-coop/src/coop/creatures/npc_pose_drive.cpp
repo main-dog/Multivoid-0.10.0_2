@@ -12,8 +12,10 @@
 #include "coop/config/config.h"
 #include "coop/config/config_registry.h"
 #include "coop/element/npc.h"
+#include "coop/creatures/npc_mirror_pace.h"
 
 #include "coop/net/protocol.h"
+#include "insomniac_pose.h"
 #include "ue_wrap/engine/engine.h"
 #include "ue_wrap/actors/character_floor.h"  // Refresh -- the floor a floor mirror's own tick reads
 #include "ue_wrap/actors/fossilhound.h"  // DriveBodyYaw -- the hound's body facing
@@ -57,6 +59,8 @@ constexpr float kFloorRefreshCm  = 25.f;
 }  // namespace
 
 void Npc::SetTargetNpcPose(const coop::net::EntityPoseSnapshot& snap) {
+    if ((snap.stateBits & insomniac_pose::kHasAlpha) && lastAlpha_ != snap._pad &&
+        insomniac_pose::Apply(LiveActor(), snap._pad)) lastAlpha_ = snap._pad;
     const ue_wrap::FVector tgtPos{snap.x, snap.y, snap.z};
 
     // Head-look: store the streamed lookAt (a WORLD target, independent of the pos interp --
@@ -98,6 +102,7 @@ void Npc::SetTargetNpcPose(const coop::net::EntityPoseSnapshot& snap) {
         window_.Close();  // frozen at target (snapped)
         hasPose_ = true;
         dirty_ = true;
+        forceApply_ = true;
         return;
     }
 
@@ -136,14 +141,36 @@ void Npc::AdvanceInterp() {
 }
 
 void Npc::Tick() {
+    ue_wrap::FVector dummy{};
+    Tick(0, dummy, false, nullptr);
+}
+
+void Npc::Tick(uint32_t frameIdx, const ue_wrap::FVector& viewerPos, bool haveViewerPos,
+               uint64_t* outPacedSkips) {
     void* actor = GetActor();
     if (!actor || !R::IsLiveByIndex(actor, GetInternalIdx())) return;  // unbound / GC'd mirror
+    if (!PastFirstFrames()) ++liveFrames_;
     if (!hasPose_) return;  // no pose yet -- leave the mirror at its spawn transform
     AdvanceInterp();
     if (dirty_) {
-        dirty_ = false;
-        // Remembered only when the transform write took, so a failed write is tried again.
-        if (!SameAsApplied(actor) && ApplyToEngine()) RememberApplied(actor);
+        bool allowApply = true;
+        if (haveViewerPos && !forceApply_) {
+            const float dx = curPos_.X - viewerPos.X;
+            const float dy = curPos_.Y - viewerPos.Y;
+            const float dz = curPos_.Z - viewerPos.Z;
+            const float distSq = dx * dx + dy * dy + dz * dz;
+            if (!coop::npc_mirror::ShouldApplyThisFrame(frameIdx, static_cast<uint32_t>(GetId()),
+                                                         distSq, false)) {
+                allowApply = false;
+                if (outPacedSkips) ++(*outPacedSkips);
+            }
+        }
+        if (allowApply) {
+            dirty_ = false;
+            forceApply_ = false;
+            // Remembered only when the transform write took, so a failed write is tried again.
+            if (!SameAsApplied(actor) && ApplyToEngine()) RememberApplied(actor);
+        }
     }
     // Wisp mirror: replay the native landing edge (landed=true + dir(true) -> the fade-in the wisp
     // gates behind a CMC-tick-computed CurrentFloor read its parked CMC can never produce).

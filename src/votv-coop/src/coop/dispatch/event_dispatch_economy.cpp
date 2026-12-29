@@ -13,6 +13,7 @@
 
 #include "coop/interactables/upgrade_sync.h"  // CLIENT->HOST upgrade purchase
 #include "coop/items/coingun_sync.h"
+#include "coop/items/economy_intent.h"
 #include "coop/items/order_queue_sync.h"  // HOST->CLIENT the delivery order queue
 #include "coop/items/order_sync.h"
 #include "coop/items/point_sack_intent.h"  // CLIENT->HOST an opened point sack
@@ -155,6 +156,19 @@ bool HandleEconomyEvent(net::Session& session,
         net::PointSackRedeemPayload p{};
         std::memcpy(&p, msg.payload, sizeof(p));
         coop::point_sack_intent::OnRedeem(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::EconomyIntent: {
+        if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers ||
+            msg.payloadLen != sizeof(net::EconomyIntentPayload)) {
+            UE_LOGW("event_feed: EconomyIntent dropped (role, sender slot %d or length %zu)", msg.senderPeerSlot,
+                    static_cast<size_t>(msg.payloadLen));
+            break;
+        }
+        net::EconomyIntentPayload p{};
+        std::memcpy(&p, msg.payload, sizeof(p));
+        if (p.op < net::economy_op::kAtmWithdraw || p.op > net::economy_op::kVendingHandCoin) break;
+        coop::economy_intent::OnIntent(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
         break;
     }
     default:

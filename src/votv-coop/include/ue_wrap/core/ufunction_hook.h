@@ -113,6 +113,7 @@ bool InstallPreHook(const facts::Resolved& fn, PreNativeCallback cb, bool armed 
 
 // Every installed patch, by function and kind. For coop/dev/dependency_dump; game thread.
 using HookVisitor = void (*)(void* ctx, void* ufunction, bool pre);
+bool DebugCapacity();
 void DebugForEachHook(HookVisitor visit, void* ctx);
 
 // Arm or disarm an installed pre hook, as SetArmed does a post hook. Game thread.

@@ -27,6 +27,7 @@
 #include "coop/dev/hotbar_icon_probe.h"
 #include "coop/dev/load_reroll_watch.h"
 #include "coop/dev/join_abort_drill.h"
+#include "coop/dev/b11_drill.h"
 #include "coop/dev/rehost_rejoin.h"
 #include "coop/dev/restore_vitals.h"
 #include "coop/dispatch/event_feed.h"
@@ -353,10 +354,24 @@ bool StartCoopSession(const coop::net::Config& netCfg, coop::net::Refusal* why) 
     // The client's connecting state is not raised here but by the browser connect actions, so the
     // loading screen is browser-join only; the env and autotest client boot reaches this function
     // directly and shows nothing.
-    const bool ok = g_session.Start(netCfg, why);
+    coop::net::Refusal localWhy{};
+    coop::net::Refusal* whyPtr = why ? why : &localWhy;
+    const bool ok = g_session.Start(netCfg, whyPtr);
     // A session that never ran never stops, so the stop listener will not end its layer; a Start
     // refused because a session already runs must not end that one's.
-    if (!ok && !g_session.running()) coop::server_settings_sync::OnSessionEnd();
+    if (!ok && !g_session.running()) {
+        coop::server_settings_sync::OnSessionEnd();
+        if (netCfg.role == coop::net::Role::Host) {
+            const coop::net::EndReason code =
+                whyPtr->code != coop::net::EndReason::None ? whyPtr->code : coop::net::EndReason::CouldNotStart;
+            const auto& info = coop::net::Describe(code);
+            std::string status = std::string("Host failed [") + info.id + "]: " + info.text;
+            if (!whyPtr->detail.empty()) status += " (" + whyPtr->detail + ")";
+            coop::session_manager::SetHostStatus(status);
+            UE_LOGW("harness: host start failed -- menu status set to '%s'", status.c_str());
+            if (coop::config::ReadEnv("VOTVCOOP_B04_DRILL") == "1") ui::server_browser::Open();
+        }
+    }
     UE_LOGI("harness: ==== COOP SESSION START (%s / %s)%s ====",
             netCfg.role == coop::net::Role::Host ? "host" : "client",
             netCfg.topology == coop::net::Topology::P2P ? "p2p" : "lan-direct",
@@ -648,7 +663,7 @@ void RunPlayLoop(bool bootedIntoGameplay) {
                 // DisconnectAll releases it, whatever stopped the session -- so this branch leaves it
                 // alone. A faulted teardown that left it held is the faulting module's to name, not this
                 // tick's to paper over half-cleared state.
-                if (bootedIntoGameplay) {
+                if (bootedIntoGameplay && !coop::dev::b11_drill::IsReference()) {
                     // A run that auto-loaded its own world and may yet be joined: keep the coop
                     // observers armed so a session starting on this world does not begin behind.
                     // The boot fact, deliberately -- a player in a single-player world has no
@@ -657,6 +672,7 @@ void RunPlayLoop(bool bootedIntoGameplay) {
                     coop::subsystems::Install(g_session);
                 }
                 if (inGameplayWorld) {
+                    coop::dev::b11_drill::TickReference();
                     // The quick-slot bar's icon edge is not a session's business -- the game
                     // publishes its icon tables after its own post-load refresh whether or not
                     // anyone is connected, so a solo world loses the race exactly as a hosted one

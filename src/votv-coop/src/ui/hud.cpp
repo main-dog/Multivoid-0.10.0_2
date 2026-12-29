@@ -13,6 +13,7 @@
 #include "ui/fonts.h"
 #include "ui/link_format.h"
 #include "ui/scale.h"
+#include "ui/viewport_map.h"
 #include "ui/voice_icons.h"
 
 #include "imgui.h"
@@ -203,8 +204,11 @@ void DrawNameplates() {
     // screenshot grab captures it; it never hit-tests input.
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     for (int i = 0; i < ns.count; ++i) {
-        const auto& p = ns.plates[i];
+        coop::nameplate::Plate p = ns.plates[i];
         if (!p.onScreen || p.alpha <= 0.02f) continue;
+        const ImGuiIO& io = ImGui::GetIO();
+        ui::viewport_map::MapViewportToDisplay(p.x, p.y, ns.viewportW, ns.viewportH,
+                                               io.DisplaySize.x, io.DisplaySize.y, p.x, p.y);
         DrawNameplate(dl, p);
     }
 }

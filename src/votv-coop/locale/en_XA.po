@@ -302,9 +302,6 @@ msgstr "[[(system default)]]"
 msgid "(the clients follow)"
 msgstr "[[(the clients follow)]]"
 
-msgid "(the game's own; use a throwaway save)"
-msgstr "[[(the game's own; use a throwaway save)]]"
-
 msgid "(unnamed)"
 msgstr "[[(unnamed)]]"
 
@@ -370,6 +367,9 @@ msgstr "[[Administration]]"
 msgid "Allow other builds"
 msgstr "[[Allow other builds]]"
 
+msgid "Allow skin change notifications in chat."
+msgstr "[[Allow skin change notifications in chat.]]"
+
 msgid "Also refuse their address"
 msgstr "[[Also refuse their address]]"
 
@@ -384,6 +384,9 @@ msgstr "[[An event with a level volume only arms it: walk in, or press NOW! to c
 
 msgid "Another player is using that item."
 msgstr "[[Another player is using that item.]]"
+
+msgid "Apply"
+msgstr "[[Apply]]"
 
 msgid "Ariral"
 msgstr "[[Ariral]]"
@@ -406,6 +409,9 @@ msgstr "[[Ban player]]"
 msgid "Banned"
 msgstr "[[Banned]]"
 
+msgid "Bind key"
+msgstr "[[Bind key]]"
+
 msgid "Body skin not saved"
 msgstr "[[Body skin not saved]]"
 
@@ -425,6 +431,12 @@ msgstr "[[Change name]]"
 
 msgid "Chat"
 msgstr "[[Chat]]"
+
+msgid "Chat: message queued (sending too fast)."
+msgstr "[[Chat: message queued (sending too fast).]]"
+
+msgid "Chat: queue full, wait a moment before sending more."
+msgstr "[[Chat: queue full, wait a moment before sending more.]]"
 
 msgid "Cheats"
 msgstr "[[Cheats]]"
@@ -570,6 +582,9 @@ msgstr "[[Direct connect]]"
 msgid "Disconnected now and refused whenever they rejoin."
 msgstr "[[Disconnected now and refused whenever they rejoin.]]"
 
+msgid "Display name"
+msgstr "[[Display name]]"
+
 msgid "Done."
 msgstr "[[Done.]]"
 
@@ -651,6 +666,12 @@ msgstr "[[HOME also toggles it. WASD move, Space and Ctrl up and down, Shift fas
 msgid "HOST"
 msgstr "[[HOST]]"
 
+msgid "Hide password-locked servers."
+msgstr "[[Hide password-locked servers.]]"
+
+msgid "Hide servers with an incompatible game or mod version."
+msgstr "[[Hide servers with an incompatible game or mod version.]]"
+
 #, c-format
 msgid ""
 "Hold the key to talk. Change the key via %s\n"
@@ -728,8 +749,8 @@ msgstr "[[Let players use cheats]]"
 msgid "Let players whose Multivoid build differs from this server's join -- an unofficial build when this server runs the official one, the official build when this server runs a modified one. Applies to the next joins; players already in stay."
 msgstr "[[Let players whose Multivoid build differs from this server's join -- an unofficial build when this server runs the official one, the official build when this server runs a modified one. Applies to the next joins; players already in stay.]]"
 
-msgid "Let the players in this game put video links on TVs and pause or seek them. Off: only the host's links and controls reach everyone. On by default."
-msgstr "[[Let the players in this game put video links on TVs and pause or seek them. Off: only the host's links and controls reach everyone. On by default.]]"
+msgid "Let the players in this game put video links on TVs and pause or seek them. Off (default): only the host's links and controls reach everyone."
+msgstr "[[Let the players in this game put video links on TVs and pause or seek them. Off (default): only the host's links and controls reach everyone.]]"
 
 msgid "Let the players in this game use the host's cheat tools: spawn items, add or remove points and trigger events. Their requests are sent to the host, which checks and runs each one; the host's own tools are always its own. Off by default."
 msgstr "[[Let the players in this game use the host's cheat tools: spawn items, add or remove points and trigger events. Their requests are sent to the host, which checks and runs each one; the host's own tools are always its own. Off by default.]]"
@@ -1022,6 +1043,9 @@ msgstr "[[Position and camera readout]]"
 msgid "Position readout: the host has not allowed this."
 msgstr "[[Position readout: the host has not allowed this.]]"
 
+msgid "Press a key (Esc cancels)..."
+msgstr "[[Press a key (Esc cancels)...]]"
+
 msgid "Preview tile = <skin name>.png/.bmp beside the pak."
 msgstr "[[Preview tile = <skin name>.png/.bmp beside the pak.]]"
 
@@ -1218,6 +1242,9 @@ msgstr "[[Show my nameplate to other players]]"
 msgid "Show network stats overlay"
 msgstr "[[Show network stats overlay]]"
 
+msgid "Show skin change lines in the chat feed."
+msgstr "[[Show skin change lines in the chat feed.]]"
+
 #, c-format
 msgid "Showing the %s server list."
 msgstr "[[Showing the %s server list.]]"
@@ -1228,6 +1255,12 @@ msgstr "[[Signal]]"
 #, c-format
 msgid "Skin '%s' is not installed here -- keeping your current one"
 msgstr "[[Skin '%s' is not installed here -- keeping your current one]]"
+
+msgid "Skin change messages in chat"
+msgstr "[[Skin change messages in chat]]"
+
+msgid "Skin change notifications"
+msgstr "[[Skin change notifications]]"
 
 #, c-format
 msgid "Skin: %s"
@@ -1279,6 +1312,9 @@ msgstr ""
 "[[Speech louder than this transmits. Watch the mic\n"
 "meter: set the slider just above your room's noise.]]"
 
+msgid "Speed up only when everyone sleeps"
+msgstr "[[Speed up only when everyone sleeps]]"
+
 msgid "Starting your server"
 msgstr "[[Starting your server]]"
 
@@ -1304,6 +1340,9 @@ msgstr "[[TV: a player's YouTube link could not be played here.]]"
 msgid "TV: a player's video link was not played here. This save's Custom Content rule is off."
 msgstr "[[TV: a player's video link was not played here. This save's Custom Content rule is off.]]"
 
+msgid "TV: a remote video link was ignored (tv_links=0). Set tv_links=1 to allow remote web links."
+msgstr "[[TV: a remote video link was ignored (tv_links=0). Set tv_links=1 to allow remote web links.]]"
+
 msgid "TV: every media channel is in use, so the link was not played."
 msgstr "[[TV: every media channel is in use, so the link was not played.]]"
 
@@ -1319,8 +1358,8 @@ msgstr "[[TV: that link is too long to share, so it plays on your screen only.]]
 msgid "TV: the YouTube link could not be played. The reason is in multivoid.log."
 msgstr "[[TV: the YouTube link could not be played. The reason is in multivoid.log.]]"
 
-msgid "TV: the host has turned off video links from players."
-msgstr "[[TV: the host has turned off video links from players.]]"
+msgid "TV: the host has turned off video links from players; playing on your screen only."
+msgstr "[[TV: the host has turned off video links from players; playing on your screen only.]]"
 
 msgid "TV: this install has no yt-dlp, so a YouTube link cannot play."
 msgstr "[[TV: this install has no yt-dlp, so a YouTube link cannot play.]]"
@@ -1822,6 +1861,9 @@ msgstr "[[What you expected]]"
 msgid "When"
 msgstr "[[When]]"
 
+msgid "When on, the world speeds up during sleep only when every connected player in the world is asleep. Off by default (the host's sleep speeds up the world as in single player)."
+msgstr "[[When on, the world speeds up during sleep only when every connected player in the world is asleep. Off by default (the host's sleep speeds up the world as in single player).]]"
+
 msgid "Whispering"
 msgstr "[[Whispering]]"
 
@@ -1922,14 +1964,8 @@ msgstr "[[[volume ?]]]"
 msgid "[volume-gated]"
 msgstr "[[[volume-gated]]]"
 
-msgid "a walking mannequin"
-msgstr "[[a walking mannequin]]"
-
 msgid "ambient"
 msgstr "[[ambient]]"
-
-msgid "anomalous flowers (mainGamemode.flowerSpawner)"
-msgstr "[[anomalous flowers (mainGamemode.flowerSpawner)]]"
 
 msgid "anti-gravity (gated isPhysicalEvents)"
 msgstr "[[anti-gravity (gated isPhysicalEvents)]]"
@@ -1966,9 +2002,6 @@ msgstr "[[ariral throws an EXPLOSIVE drive (bad tier)]]"
 
 msgid "ariral treehouse build stage 0"
 msgstr "[[ariral treehouse build stage 0]]"
-
-msgid "arms a paper-gray prop scare"
-msgstr "[[arms a paper-gray prop scare]]"
 
 msgid "arms a wisp_C swarm"
 msgstr "[[arms a wisp_C swarm]]"
@@ -2085,9 +2118,6 @@ msgstr "[[h]]"
 
 msgid "host or host:port"
 msgstr "[[host or host:port]]"
-
-msgid "insomniac spawn attempt (internally gated -- may no-op)"
-msgstr "[[insomniac spawn attempt (internally gated -- may no-op)]]"
 
 msgid "lights turn off (event_lightsTurnoffer_C)"
 msgstr "[[lights turn off (event_lightsTurnoffer_C)]]"

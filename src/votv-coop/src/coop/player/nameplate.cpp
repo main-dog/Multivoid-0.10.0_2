@@ -15,6 +15,11 @@
 #include "ue_wrap/core/trace.h"   // LineBlockedStatDyn -- the occlusion (gray plate) check
 #include "ue_wrap/core/types.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -45,6 +50,13 @@ std::atomic<int>  g_count{0};
 std::atomic<coop::net::Session*> g_session{nullptr};
 std::atomic<bool>                g_localVisible{true};
 std::array<std::atomic<bool>, coop::players::kMaxPeers> g_hiddenBySlot{};
+
+// RAW-680: throttle occlusion line traces to ~10 Hz per peer slot (game thread only).
+constexpr uint64_t kOcclusionTraceIntervalMs = 100;
+std::array<bool, coop::players::kMaxPeers>     g_lastOccluded{};
+std::array<uint64_t, coop::players::kMaxPeers> g_lastTraceMs{};
+std::atomic<uint64_t> g_occlusionTraces{0};
+std::atomic<uint64_t> g_occlusionCacheHits{0};
 
 // Distance fade (MTA nametag shape): fully opaque close up, fading to nothing far away so a
 // distant peer's label does not clutter the screen. Opaque within a room and gone just beyond
@@ -120,6 +132,11 @@ void Update() {
             camera = E::GetCameraLocation();
             if (camera.X == 0.f && camera.Y == 0.f && camera.Z == 0.f)
                 camera = ue_wrap::FVector{viewer.X, viewer.Y, viewer.Z + 60.f};
+            int32_t vpW = 0, vpH = 0;
+            if (E::GetViewportSize(pc, vpW, vpH)) {
+                snap.viewportW = static_cast<float>(vpW);
+                snap.viewportH = static_cast<float>(vpH);
+            }
         }
 
         ue_wrap::FVector head{};
@@ -139,8 +156,20 @@ void Update() {
         // never self-block. Unresolved (-1) counts as not occluded, since a missing primitive must
         // never gray every plate. Traced only while the plate is actually drawable: nought to three
         // one-line traces per tick.
-        pl.occluded = pl.onScreen &&
-                      ue_wrap::trace::LineBlockedStatDyn(lp, camera, head) == 1;
+        bool occluded = false;
+        if (pl.onScreen) {
+            const uint64_t nowMs = ::GetTickCount64();
+            if (g_lastTraceMs[slot] != 0 && (nowMs - g_lastTraceMs[slot]) < kOcclusionTraceIntervalMs) {
+                occluded = g_lastOccluded[slot];
+                g_occlusionCacheHits.fetch_add(1, std::memory_order_relaxed);
+            } else {
+                occluded = ue_wrap::trace::LineBlockedStatDyn(lp, camera, head) == 1;
+                g_lastOccluded[slot] = occluded;
+                g_lastTraceMs[slot] = nowMs;
+                g_occlusionTraces.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+        pl.occluded = occluded;
         pl.x = screen.X;
         pl.y = screen.Y;
         pl.flash = p->IsHurtFlashing();
@@ -236,12 +265,21 @@ void ResetSlots() {
     // occupied would otherwise carry the pref into the next session. The funnel one keeps a
     // stale plate from re-activating the HUD in the menu through hud::IsActive().
     for (auto& h : g_hiddenBySlot) h.store(false, std::memory_order_relaxed);
+    g_lastOccluded.fill(false);
+    g_lastTraceMs.fill(0);
 }
 
 void OnSlotDisconnected(int slot) {
     if (slot < 0 || slot >= static_cast<int>(coop::players::kMaxPeers)) return;
     // A reused slot must not inherit the departed peer's pref.
     g_hiddenBySlot[slot].store(false, std::memory_order_relaxed);
+    g_lastOccluded[slot] = false;
+    g_lastTraceMs[slot] = 0;
+}
+
+void DebugTraceStats(uint64_t& traces, uint64_t& cacheHits) {
+    traces = g_occlusionTraces.load(std::memory_order_relaxed);
+    cacheHits = g_occlusionCacheHits.load(std::memory_order_relaxed);
 }
 
 }  // namespace coop::nameplate

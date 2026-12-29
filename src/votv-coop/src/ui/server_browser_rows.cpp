@@ -6,11 +6,14 @@
 #include "l10n/l10n.h"
 
 #include "coop/net/protocol.h"          // kProtocolVersion -- the version-cell mismatch tint
+#include "coop/config/config.h"
+#include "coop/config/config_registry.h"
 #include "coop/game_build/game_build.h"
 #include "coop/session/session_manager.h"
 #include "coop/text/utf8_codec.h"       // the one owner of text encoding
 #include "ui/link_format.h"             // LobbyLinkLabel -- the link cell's word, shared with the overlay
 #include "ui/native_screen.h"           // palette + widget primitives, shared with the host window
+#include "ui/server_browser_filter.h"
 #include "ue_wrap/core/call.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/reflection.h"
@@ -412,6 +415,35 @@ void UpdateHover() {
 void Sync() {
     std::string listMaster;
     g_lastRowsGen = sm::CopyRows(g_rows, &listMaster);
+    // RAW-391: apply persisted filter rows consistently with the ImGui browser.
+    {
+        const bool hideIncompat = coop::config::ResolveFlag(coop::config_registry::rows::browser_hide_incompatible);
+        const bool hideLocked   = coop::config::ResolveFlag(coop::config_registry::rows::browser_hide_locked);
+        if (hideIncompat || hideLocked) {
+            const std::string ownLobby = sm::OwnLobbyId();
+            std::vector<Row> kept;
+            kept.reserve(g_rows.size());
+            int hidden = 0;
+            for (const Row& r : g_rows) {
+                const bool isOwn = !ownLobby.empty() && r.lobbyId == ownLobby;
+                const bool mismatch = (!r.game.empty() && r.game != sm::GameTarget()) ||
+                                      coop::game_build::DiffersFromOurs(r.gameBuild) ||
+                                      (r.proto > 0 && r.proto != static_cast<int>(coop::net::kProtocolVersion));
+                if (!isOwn && ui::server_browser_filter::ShouldHideRow(mismatch, r.locked, hideIncompat, hideLocked))
+                    ++hidden;
+                else
+                    kept.push_back(r);
+            }
+            if (hidden > 0) {
+                static int sLastHidden = -1;
+                if (hidden != sLastHidden) {
+                    sLastHidden = hidden;
+                    UE_LOGI("server_browser_rows: filtered out %d server(s)", hidden);
+                }
+            }
+            g_rows = std::move(kept);
+        }
+    }
     // One master's list at a time (lobby_client.h): a switch replaces the list whole, and the new
     // list's ids are its master's, so a selection made on the old one is dropped rather than
     // resolved against a different lobby that happens to share its id. The same master's list

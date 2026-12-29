@@ -33,6 +33,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <unordered_map>
 
 namespace coop::spill_sync {
 namespace {
@@ -94,6 +95,14 @@ struct Sent {
     Payload p{};
 };
 std::vector<Sent> g_spills;
+// Wind can lay down hundreds of decals in one tick. Index them independently
+// of liquid projectiles, and keep their state out of client-authored intents.
+constexpr const wchar_t* kLeaf = L"grime_fallenLeaves_C";
+constexpr size_t kLeafCap = 2048;
+std::unordered_map<void*, Sent> g_leaves;
+std::vector<ue_wrap::CachedObjRef> g_localLeaves;
+std::vector<Payload> g_leafInbox;
+uint64_t g_scanLeavesAt = 0;
 std::vector<Sent> g_copies;
 struct Intent {
     int slot = 0;
@@ -183,6 +192,13 @@ int RemoteHolderOf(void* source) {
 // Inside FinishSpawningActor: reads and stamps only, no engine call.
 void OnFinishSpawnPost(void* /*context*/, void* source, void* spawned) {
     if (!g_live.load(std::memory_order_relaxed) || !spawned) return;
+    if (source && !g_host.load(std::memory_order_relaxed) && GS::IsDecal(spawned) &&
+        R::NameEquals(R::NameOf(R::ClassOf(spawned)), kLeaf) &&
+        R::NameEquals(R::NameOf(R::ClassOf(source)), L"autumnLeafSpawner_C")) {
+        if (g_localLeaves.size() < kLeafCap) g_localLeaves.emplace_back().Set(spawned);
+        else UE_LOGW("leaves: local queue full");
+        return;
+    }
     if (GS::IsProjectile(spawned)) {
         float size = 0.f;
         // A bottle's pour plays its sound where it pours; its break, which leaves the default size, plays none.
@@ -213,7 +229,19 @@ void OnFinishSpawnPost(void* /*context*/, void* source, void* spawned) {
         g_flights.push_back(f);
         return;
     }
-    if (!source || !GS::IsProjectile(source) || !GS::IsDecal(spawned) || g_landed.size() >= kCap) return;
+    if (!source || !GS::IsProjectile(source) || !GS::IsDecal(spawned) || g_landed.size() >= kCap) {
+        // B16.5 (RAW-450, RAW-452): capture direct grime_blood2_C / grime_poo_C decal spawns without projectile.
+        if (GS::IsDecal(spawned) && g_landed.size() < kCap) {
+            void* cls = R::ClassOf(spawned);
+            if (cls && (R::NameEquals(R::NameOf(cls), L"grime_blood2_C") ||
+                        R::NameEquals(R::NameOf(cls), L"grime_poo_C"))) {
+                Landed l;
+                l.decal.Set(spawned);
+                g_landed.push_back(l);
+            }
+        }
+        return;
+    }
     Landed l;
     l.decal.Set(spawned);
     for (const Flight& f : g_flights)
@@ -271,7 +299,48 @@ coop::net::SpillPourPayload PourWire(const ue_wrap::FVector& at, uint8_t origin)
     return w;
 }
 
+void HostLeaves(coop::net::Session& s) {
+    const auto now = coop::net::NowMs();
+    if (now < g_scanLeavesAt) return;
+    g_scanLeavesAt = now + 1000;
+    void* world = ue_wrap::world_identity::CurrentWorld();
+    if (!world) return;
+    for (auto it = g_leaves.begin(); it != g_leaves.end();) {
+        if (it->second.decal.Alive()) { ++it; continue; }
+        Payload gone = it->second.p;
+        gone.process = kGone;
+        if (s.connected() && !s.SendReliable(coop::net::ReliableKind::SpillState, &gone, sizeof(gone))) return;
+        it = g_leaves.erase(it);
+    }
+    void* cls = ue_wrap::object_index::ClassByName(kLeaf);
+    if (!cls) return;
+    std::vector<void*> found;
+    ue_wrap::object_index::ForEachInstance(cls, [](void* ctx, void* obj, int32_t) {
+        if (obj && !g_leaves.count(obj)) static_cast<std::vector<void*>*>(ctx)->push_back(obj);
+    }, &found);
+    size_t added = 0;
+    for (void* obj : found) {
+        if (!R::IsLive(obj) || R::NameStartsWith(R::NameOf(obj), L"Default__") ||
+            ue_wrap::world_identity::WorldOf(obj) != world) continue;
+        if (g_leaves.size() >= kLeafCap) {
+            UE_LOGW("leaves: %zu active, excess deferred", g_leaves.size());
+            break;
+        }
+        GS::Spill leaf;
+        if (!GS::ReadSpill(obj, leaf)) continue;
+        Payload p = ToWire(leaf);
+        if (!Valid(p)) continue;
+        if (s.connected() && !s.SendReliable(coop::net::ReliableKind::SpillState, &p, sizeof(p))) break;
+        auto& row = g_leaves[obj];
+        row.decal.Set(obj);
+        row.p = p;
+        if (++added == 48) break; // later scans retry the remainder
+    }
+    if (added) UE_LOGI("leaves: host added=%zu total=%zu", added, g_leaves.size());
+}
+
 void HostTick(coop::net::Session& s) {
+    HostLeaves(s);
     std::vector<Pour> pours;
     pours.swap(g_pours);
     for (const Pour& p : pours) {
@@ -369,6 +438,9 @@ void HostTick(coop::net::Session& s) {
 }
 
 void ClientTick(coop::net::Session& s) {
+    for (const auto& leaf : g_localLeaves)
+        if (auto* d = leaf.Get()) RemoveOwn(d);
+    g_localLeaves.clear();
     std::vector<Landed> landed;
     landed.swap(g_landed);
     for (const Landed& l : landed) {
@@ -409,9 +481,12 @@ void ClientTick(coop::net::Session& s) {
     }
     std::vector<Payload> inbox;
     inbox.swap(g_inbox);
+    inbox.insert(inbox.end(), g_leafInbox.begin(), g_leafInbox.end());
+    g_leafInbox.clear();
     for (const Payload& p : inbox) {
         const GS::Spill sp = FromWire(p);
-        if (!coop::spill_policy::IsAllowedSpillClass(sp.className)) continue;
+        const bool leaf = sp.className == kLeaf && !p.origin && !p.splash;
+        if (!leaf && !coop::spill_policy::IsAllowedSpillClass(sp.className)) continue;
         void* here = GS::FindSpill(sp.className, sp.location, kSameSpotCm);
         if (p.process == kGone) {
             for (auto it = g_copies.begin(); it != g_copies.end();) it = it->decal.Is(here) ? g_copies.erase(it) : std::next(it);
@@ -424,6 +499,7 @@ void ClientTick(coop::net::Session& s) {
         }
         if (here && !p.splash) continue;   // a replay of a spill the save already gave this world
         if (void* d = GS::SpawnSpill(sp)) {
+            if (leaf) continue; // cleaning travels via grime_sync, never a liquid intent
             Sent copy;
             copy.decal.Set(d);
             copy.p = p;
@@ -440,6 +516,10 @@ void ClientTick(coop::net::Session& s) {
 }
 
 void Reset() {
+    g_leaves.clear();
+    g_leafInbox.clear();
+    g_localLeaves.clear();
+    g_scanLeavesAt = 0;
     g_pours.clear();
     g_pourIntents.clear();
     g_flights.clear();
@@ -484,6 +564,11 @@ void Tick() {
 }
 
 void OnState(const coop::net::SpillPayload& p) {
+    if (Valid(p) && !p.origin && !p.splash && coop::net::StringFromWireKey(p.cls) == kLeaf) {
+        if (g_leafInbox.size() < kLeafCap) g_leafInbox.push_back(p);
+        else UE_LOGW("leaves: state inbox full");
+        return;
+    }
     if (Valid(p) && g_inbox.size() < coop::spill_policy::kMaxWorldMarks + coop::spill_policy::kMaxClientMarks)
         g_inbox.push_back(p);
 }
@@ -528,6 +613,12 @@ void QueueConnectBroadcastForSlot(int slot) {
         ++it;
     }
     if (sent) UE_LOGI("spill: %zu spills again for slot %d", sent, slot);
+    size_t leaves = 0;
+    for (const auto& entry : g_leaves) {
+        const auto& row = entry.second;
+        if (row.decal.Alive() && s->SendReliableToSlot(slot, coop::net::ReliableKind::SpillState, &row.p, sizeof(row.p))) ++leaves;
+    }
+    if (leaves) UE_LOGI("leaves: replayed=%zu slot=%d", leaves, slot);
 }
 
 void OnDisconnect() {
@@ -542,6 +633,8 @@ void OnDisconnect() {
 uint32_t SplashesPlayed() { return g_splashes.load(); }
 uint32_t PoursHeard() { return g_poursHeard.load(); }
 uint32_t PoursSent() { return g_poursSent.load(); }
+uint32_t RefusedCount() { return g_refused; }
+uint32_t MadeCount() { return g_made; }
 
 void OnPour(const coop::net::SpillPourPayload& p) {
     if (p.cue != 1 || !Finite3(p.loc, coop::net::kMaxCoord)) return;

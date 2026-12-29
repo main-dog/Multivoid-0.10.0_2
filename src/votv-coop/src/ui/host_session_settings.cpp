@@ -817,7 +817,10 @@ void OnMenuTick(void* menu, void* switcher) {
         std::string cur = sm::HostStatus();
         if (cur != g_lastHostStatus) {
             g_lastHostStatus.swap(cur);
-            if (!g_lastHostStatus.empty()) SetStatus(Widen(g_lastHostStatus), kText);
+            if (!g_lastHostStatus.empty()) {
+                const bool failed = g_lastHostStatus.rfind("Host failed", 0) == 0;
+                SetStatus(Widen(g_lastHostStatus), failed ? kBad : kText);
+            }
         }
     }
 }

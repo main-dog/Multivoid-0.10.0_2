@@ -115,7 +115,19 @@ set(VOTVCOOP_DEV_SOURCES
     src/coop/dev/rack_birth_drill.cpp
     src/coop/dev/b023_drill.cpp
     src/coop/dev/b024_drill.cpp
+    src/coop/dev/b03_drill.cpp
+    src/coop/dev/b04_drill.cpp
     src/coop/dev/b05_drill.cpp
+    src/coop/dev/b06_drill.cpp
+    src/coop/dev/b07_drill.cpp
+    src/coop/dev/b08_drill.cpp
+    src/coop/dev/b09_drill.cpp
+    src/coop/dev/b11_drill.cpp
+    src/coop/dev/b12_drill.cpp
+    src/coop/dev/b14_drill.cpp
+    src/coop/dev/b15_drill.cpp
+    src/coop/dev/b16_drill.cpp
+    src/coop/dev/b17_drill.cpp
     src/coop/dev/burn_revive_drill.cpp
     src/coop/dev/cremator_dev_support.cpp
     src/coop/dev/cremator_probe.cpp
@@ -326,6 +338,7 @@ set(VOTVCOOP_DEV_SOURCES
     src/coop/dev/client_model_probe.cpp
     src/coop/dev/atv_eject_drill.cpp
     src/coop/dev/atv_part_drill.cpp
+    src/coop/dev/b10_drill.cpp
     src/coop/dev/atv_probe.cpp
     src/coop/dev/atv_seat.cpp
     src/coop/dev/atv_tire_probe.cpp

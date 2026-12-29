@@ -153,6 +153,65 @@ FRotator GetCameraRotation() {
     return rot;
 }
 
+bool StartCameraFade(float fromAlpha, float toAlpha, float duration,
+                     bool shouldFadeAudio, bool holdWhenFinished) {
+    if (!ResolveCamMgrFns()) return false;
+    void* mgr = CamMgr();
+    if (!mgr || !R::IsLive(mgr)) return false;
+    static void* s_startFadeFn = nullptr;
+    static void* s_fadeCls = nullptr;
+    void* cls = R::ClassOf(mgr);
+    if (cls != s_fadeCls || !s_startFadeFn) {
+        s_fadeCls = cls;
+        s_startFadeFn = R::FindDispatchFunctionCached(cls, L"StartCameraFade");
+        if (!s_startFadeFn && g_camMgrClass)
+            s_startFadeFn = R::FindFunction(g_camMgrClass, L"StartCameraFade");
+    }
+    if (!s_startFadeFn) return false;
+    ParamFrame f(s_startFadeFn);
+    if (!f.valid()) return false;
+    const float black[4] = {0.f, 0.f, 0.f, 1.f};  // FLinearColor black
+    f.Set<float>(L"FromAlpha", fromAlpha);
+    f.Set<float>(L"ToAlpha", toAlpha);
+    f.Set<float>(L"Duration", duration);
+    f.SetRaw(L"Color", black, sizeof(black));
+    f.Set<bool>(L"bShouldFadeAudio", shouldFadeAudio);
+    f.Set<bool>(L"bHoldWhenFinished", holdWhenFinished);
+    return Call(mgr, f);
+}
+
+bool ReadCameraFade(float& outFadeAmount, bool& outEnabled) {
+    outFadeAmount = 0.f;
+    outEnabled = false;
+    if (!ResolveCamMgrFns()) return false;
+    void* mgr = CamMgr();
+    if (!mgr || !R::IsLive(mgr)) return false;
+    static void* s_cls = nullptr;
+    static int32_t s_amtOff = -1;
+    static int32_t s_enByte = -1;
+    static uint8_t s_enMask = 0;
+    void* cls = R::ClassOf(mgr);
+    if (cls != s_cls) {
+        s_cls = cls;
+        s_amtOff = R::FindPropertyOffset(cls, L"FadeAmount");
+        if (s_amtOff < 0 && g_camMgrClass) s_amtOff = R::FindPropertyOffset(g_camMgrClass, L"FadeAmount");
+        s_enByte = -1;
+        s_enMask = 0;
+        if (!R::FindBoolProperty(cls, L"bEnableFading", s_enByte, s_enMask) && g_camMgrClass) {
+            R::FindBoolProperty(g_camMgrClass, L"bEnableFading", s_enByte, s_enMask);
+        }
+        if (s_amtOff < 0 || s_enByte < 0 || s_enMask == 0) {
+            UE_LOGW("engine_pawn: ReadCameraFade unresolved (amtOff=%d enByte=%d enMask=%u cls=%ls)",
+                    s_amtOff, s_enByte, static_cast<unsigned>(s_enMask), R::ClassNameOf(mgr).c_str());
+        }
+    }
+    if (s_amtOff < 0 || s_enByte < 0 || s_enMask == 0) return false;
+    const auto* base = static_cast<const uint8_t*>(mgr);
+    outFadeAmount = *reinterpret_cast<const float*>(base + s_amtOff);
+    outEnabled = (base[s_enByte] & s_enMask) != 0;
+    return true;
+}
+
 PawnInertResult MakePawnInert(void* deferredPawn) {
     if (!deferredPawn) return PawnInertResult::NotAPawn;
     if (!g_pawnClass) g_pawnClass = R::FindClass(P::name::PawnClassName);

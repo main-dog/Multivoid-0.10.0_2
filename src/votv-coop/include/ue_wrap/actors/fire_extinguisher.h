@@ -37,4 +37,8 @@ bool ReadCharge(void* ext, float& out);
 bool ReadSpraying(void* ext, bool& out);
 bool ReadThrusting(void* ext, bool& out);
 
+// Writers for host-authoritative charge & spray sync (B16.4, RAW-484/614). Game thread.
+bool WriteCharge(void* ext, float life);
+bool WriteSpraying(void* ext, bool firing);
+
 }  // namespace ue_wrap::fire_extinguisher

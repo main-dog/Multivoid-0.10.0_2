@@ -67,7 +67,7 @@ struct Slot {
 // role can be full on the other, and a hook that cannot install makes a fix work on one peer
 // and not the other. The count here covers the standing installs, a dev build's probes (the driver
 // natives and QuitGame among them) and the dev selftest's hooks, with headroom.
-constexpr int kMaxNativeHooks = 56;
+constexpr int kMaxNativeHooks = 128;
 Slot g_slots[kMaxNativeHooks];
 int  g_slotCount = 0;
 // The VM's exec-handler table, taken from script_gate by the first pre hook's install.
@@ -368,14 +368,20 @@ bool SetArmed(void* ufunction, PreNativeCallback cb, bool armed) {
 namespace {
 
 // The patch table's own entry points; the public forms take a resolved row (ufunction_hook.h).
+// The first free slot, or an existing registration even if the table is full.
+int PostIndex(const Slot* slots, int count, void* fn, PostNativeCallback cb) {
+    for (int i = 0; i < count; ++i)
+        if (slots[i].ufunction == fn && slots[i].cb == cb) return i;
+    return count < kMaxNativeHooks ? count : -1;
+}
+
 bool InstallPostHookFn(void* ufunction, PostNativeCallback cb, bool armed) {
     if (!ufunction || !cb) return false;
     // Idempotent: the same (ufunction, cb) re-install is a no-op (the caller's Install
     // retries each world-gated pass until the class resolves).
-    for (int i = 0; i < g_slotCount; ++i) {
-        if (g_slots[i].ufunction == ufunction && g_slots[i].cb == cb) return true;
-    }
-    if (g_slotCount >= kMaxNativeHooks) {
+    const int n = PostIndex(g_slots, g_slotCount, ufunction, cb);
+    if (n >= 0 && n < g_slotCount) return true;
+    if (n < 0) {
         UE_LOGE("ufunction_hook: table full (%d slots) -- cannot patch ufn=%p (grow kMaxNativeHooks; "
                 "the thunk table is generated from it)", kMaxNativeHooks, ufunction);
         return false;
@@ -392,7 +398,6 @@ bool InstallPostHookFn(void* ufunction, PostNativeCallback cb, bool armed) {
                 ufunction, static_cast<size_t>(P::off::UFunction_Func));
         return false;
     }
-    const int n = g_slotCount;
     g_slots[n].ufunction = ufunction;
     g_slots[n].original  = original;
     g_slots[n].cb        = cb;
@@ -456,6 +461,24 @@ bool InstallPreHookFn(void* ufunction, PreNativeCallback cb, bool armed, PreNati
 }
 
 }  // namespace
+
+// Exercise the production slot selection and both generated tables without patching
+// any live game functions. Dummy addresses are opaque keys only.
+bool DebugCapacity() {
+    Slot local[kMaxNativeHooks]{};
+    int keys[kMaxNativeHooks + 1]{};
+    PostNativeCallback cb = [](void*, void*, void*) {};
+    for (int i = 0; i < kMaxNativeHooks; ++i) {
+        if (PostIndex(local, i, &keys[i], cb) != i || !ThunkFor(i) || !PreThunkFor(i)) return false;
+        for (int j = 0; j < i; ++j)
+            if (ThunkFor(j) == ThunkFor(i) || PreThunkFor(j) == PreThunkFor(i)) return false;
+        local[i].ufunction = &keys[i];
+        local[i].cb = cb;
+    }
+    for (int i = 0; i < kMaxNativeHooks; ++i)
+        if (PostIndex(local, kMaxNativeHooks, &keys[i], cb) != i) return false;
+    return PostIndex(local, kMaxNativeHooks, &keys[kMaxNativeHooks], cb) < 0;
+}
 
 void DebugForEachHook(HookVisitor visit, void* ctx) {
     if (!visit) return;

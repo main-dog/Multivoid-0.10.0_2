@@ -17,7 +17,7 @@ bool RunSelftest() {
         if (ok) { ++pass; return; }
         UE_LOGE("apply_pause selftest FAIL: %s", what);
     };
-    auto kind = [](unsigned k) { return static_cast<ReliableKind>(static_cast<std::uint8_t>(k)); };
+    auto kind = [](unsigned k) { return static_cast<ReliableKind>(k); };
 
     // 1. One kind: a raise counts once however often it is repeated, and so does its lower.
     {
@@ -44,11 +44,11 @@ bool RunSelftest() {
     // 3. Kinds at each word's edge stay apart.
     {
         ApplyPauseSet s;
-        const unsigned edges[] = {0, 63, 64, 127, 128, 191, 192, 255};
+        const unsigned edges[] = {0, 63, 64, 127, 128, 191, 192, 255, 256, 65535};
         for (unsigned k : edges) s.Set(kind(k), true);
         bool held = true;
         for (unsigned k : edges) held = held && s.Has(kind(k));
-        check(held && s.Raises() == 8, "every edge kind is held, each counted once");
+        check(held && s.Raises() == std::size(edges), "every edge kind is held, each counted once");
         check(!s.Has(kind(1)) && !s.Has(kind(62)) && !s.Has(kind(65)) && !s.Has(kind(254)),
               "their neighbours are not");
         for (unsigned k : edges) s.Set(kind(k), false);

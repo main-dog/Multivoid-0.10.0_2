@@ -65,7 +65,16 @@ bool Moved(const Driven& d, const ue_wrap::FVector& loc, const ue_wrap::FRotator
 void SendEnd(coop::net::Session& s, const Driven& d, void* actor, const ue_wrap::FVector& loc,
              const ue_wrap::FRotator& rot, const char* why) {
     float lin = 0.f;
-    const coop::net::PropDriveEndPayload p = EndFromBody(actor, d.eid, d.gen, loc, rot, &lin);
+    coop::net::PropDriveEndPayload p = EndFromBody(actor, d.eid, d.gen, loc, rot, &lin);
+    // Optional rest hint in the existing padding. Only a host-authored landing, never a throw or grab.
+    if (d.landingMs && !d.syncer && lin < kRestVelCmS && !InAHand(actor) &&
+        (p.physFlags & coop::net::propspawn_flags::kLiveState) &&
+        !(p.physFlags & coop::net::propspawn_flags::kSimulatePhysics) &&
+        coop::prop_wire_parity::SpParitySimulate(p.physFlags)) {
+        auto* mesh = PR::GetStaticMesh(actor);
+        if (mesh) p._pad[0] = E::IsComponentSimulatingPhysics(mesh)
+            ? coop::prop_drive_stream::kLiftResting : coop::prop_drive_stream::kLiftDisabled;
+    }
     s.SendReliable(coop::net::ReliableKind::PropDriveEnd, &p, sizeof(p));
     UE_LOGI("[PROP-DRIVE] HOST END eid=%u gen=%u %s -> (%.1f,%.1f,%.1f) |v|=%.1f cm/s flags=0x%02x",
             d.eid, static_cast<unsigned>(d.gen), why, loc.X, loc.Y, loc.Z, lin,
@@ -248,6 +257,7 @@ void Claim(void* actor, const char* reason) {
     if (!actor) return;
     const char* why = reason ? reason : "";
     if (Driven* d = Find(actor)) {
+        d->landingMs = d->anchoredMs = 0;
         // A host verb on a prop a client syncs: the verb wins and the row becomes the host's (MTA's persistent
         // OverrideSyncer, CUnoccupiedVehicleSync.cpp:59-82, .h:37-38).
         if (d->syncer != 0) coop::prop_syncer_host::EndClientRow(*d, coop::prop_syncer_host::Ending::HostVerb);
@@ -265,6 +275,7 @@ void Coast(void* actor, const char* reason) {
     UE_ASSERT_GAME_THREAD("prop_drive_host::Coast");
     if (!actor) return;
     if (Driven* d = Find(actor)) {
+        d->landingMs = d->anchoredMs = 0;
         // A push on a prop a client syncs: the row becomes the host's, coasting from the client's last pose (the
         // same override as Claim's).
         if (d->syncer != 0) {
@@ -283,8 +294,7 @@ void Coast(void* actor, const char* reason) {
 void CoastLetGo(void* actor, const char* reason) {
     UE_ASSERT_GAME_THREAD("prop_drive_host::CoastLetGo");
     namespace pf = coop::net::propspawn_flags;
-    constexpr size_t kMaxCoasting = 32;   // the births' cap (host_spawn_watcher): one bound for every coasting row
-    if (!actor || CoastingCount() >= kMaxCoasting) return;
+    if (!actor) return;
     // The same refusals as a falling birth: no id means no peer holds a copy, and a body at rest, frozen, static or
     // asleep has nothing to fly. Said by neither, since a let-go is the commonest thing a hand does.
     if (coop::prop_element_tracker::GetPropElementIdForActor(actor) == coop::element::kInvalidId) return;
@@ -334,6 +344,29 @@ void Release(void* actor) {
     d->lastMoveMs  = coop::active_drive::NowMs();   // the rest clock starts now
     d->nextProbeMs = 0;                              // and the probe goes back to per tick
     UE_LOGI("[PROP-DRIVE] HOST release eid=%u -- coasting until it rests", d->eid);
+}
+
+void ReleaseLifted(void* actor, uint32_t eid, uint8_t generation, uint32_t delayMs) {
+    UE_ASSERT_GAME_THREAD("prop_drive_host::ReleaseLifted");
+    Driven* d = actor ? Find(actor) : nullptr;
+    if (!d || !d->claimed || d->syncer || d->eid != eid || d->gen != generation) return;
+    Release(actor);
+    d->landingMs = coop::active_drive::NowMs() + delayMs;
+    d->anchoredMs = 0;
+}
+
+// Contacts can rock a resting object past the angle delta indefinitely. End the drive
+// at the current pose only after its centre has stayed within 1 cm for five seconds.
+bool AnchoredAfterLift(Driven& d, const ue_wrap::FVector& at, uint64_t now) {
+    if (!d.landingMs || now < d.landingMs || d.claimed || !d.everSent) return false;
+    const auto& p = d.landingAnchor;
+    const float x = at.X-p.X, y = at.Y-p.Y, z = at.Z-p.Z;
+    if (!d.anchoredMs || !(x*x+y*y+z*z <= 1.f)) {
+        d.landingAnchor = at;
+        d.anchoredMs = now;
+        return false;
+    }
+    return now - d.anchoredMs >= 5000;
 }
 
 void OnPeerWorldReady() {
@@ -421,6 +454,11 @@ static void Tick(coop::net::Session& s) {
             UE_LOGW("[PROP-DRIVE] HOST eid=%u -- its location or rotation could not be read; it streams nothing and "
                     "rests", d.eid);
         }
+        if (poseRead && AnchoredAfterLift(d, loc, now)) {
+            SendEnd(s, d, actor, loc, rot, "settled after lift");
+            d.dead = true;
+            continue;
+        }
         if (poseRead && Moved(d, loc, rot)) {
             coop::net::PropDriveRow pp{};
             pp.key       = d.key;
@@ -449,7 +487,20 @@ static void Tick(coop::net::Session& s) {
             continue;
         }
         if (now - d.lastMoveMs >= kRestMs) {
+            if (now < d.landingMs) {
+                d.nextProbeMs = (std::min)(d.landingMs, now + kRestProbeMs);
+                continue;
+            }
             if (!d.claimed) {
+                // A body can pause against an obstacle and fall through
+                // on this very frame. A previous quiet interval does not
+                // imply it is still at rest. Keep polling a moving root,
+                // with a bound for stuck contacts reporting stale velocity.
+                if (poseRead && now-d.lastMoveMs < 3000 && !E::IsActorRootBodyAtRest(actor)) {
+                    ue_wrap::FVector v{};
+                    if (E::GetActorRootLinearVelocity(d.rootComp,actor,v) &&
+                        v.X*v.X+v.Y*v.Y+v.Z*v.Z > 4.f) continue;
+                }
                 if (poseRead)        SendEnd(s, d, actor, loc, rot, "rested");
                 else if (d.everSent) SendEnd(s, d, actor, d.sentLoc, d.sentRot, "rested");
                 d.dead = true;

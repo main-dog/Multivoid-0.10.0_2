@@ -26,11 +26,17 @@ namespace {
 ID3D11Device*           g_device  = nullptr;
 ID3D11DeviceContext*    g_context = nullptr;
 ID3D11RenderTargetView* g_rtv     = nullptr;
+uint32_t                g_rtvW    = 0;
+uint32_t                g_rtvH    = 0;
 
 void CreateRTV(IDXGISwapChain* sc) {
     if (g_rtv || !g_device) return;
     ID3D11Texture2D* back = nullptr;
     if (SUCCEEDED(sc->GetBuffer(0, IID_PPV_ARGS(&back))) && back) {
+        D3D11_TEXTURE2D_DESC desc{};
+        back->GetDesc(&desc);
+        g_rtvW = desc.Width;
+        g_rtvH = desc.Height;
         const HRESULT hr = g_device->CreateRenderTargetView(back, nullptr, &g_rtv);
         if (FAILED(hr)) UE_LOGE("imgui_overlay: CreateRenderTargetView failed (hr=0x%08lX) -- menu won't draw", hr);
         back->Release();
@@ -41,6 +47,15 @@ void CreateRTV(IDXGISwapChain* sc) {
 
 void ReleaseRTV() {
     if (g_rtv) { g_rtv->Release(); g_rtv = nullptr; }
+    g_rtvW = 0;
+    g_rtvH = 0;
+}
+
+bool FramebufferExtent(const FrameTarget&, uint32_t& outW, uint32_t& outH) {
+    if (g_rtvW == 0 || g_rtvH == 0) return false;
+    outW = g_rtvW;
+    outH = g_rtvH;
+    return true;
 }
 
 bool CaptureDevice(const FrameTarget& t) {
@@ -155,7 +170,7 @@ const BackendOps& Ops() {
     static const BackendOps ops = {
         &CaptureDevice, &AbandonCapture, &InitRenderer, &NewFrame, &EnsureTarget, &RenderDrawData,
         &InvalidateDeviceObjects, &OnResizeRelease, &OnResizeRecreate,
-        &CreateTextureFromImageFile, &DestroyTexture, "DX11"};
+        &CreateTextureFromImageFile, &DestroyTexture, "DX11", nullptr, &FramebufferExtent};
     return ops;
 }
 

@@ -98,7 +98,7 @@ bool Refused(RefusedWhy why, uint8_t slot) {
 // lib_C's yes/no question about the player (isUnderwater): 1, 0, or -1 when it was not asked or did not run.
 int AskLib(void* body, const wchar_t* fnName, const wchar_t* actorParam) {
     void* const lib = R::FindClassDefaultObject(L"lib_C");
-    void* const fn = lib ? R::FindFunction(R::ClassOf(lib), fnName) : nullptr;
+    void* const fn = lib ? R::FindDispatchFunctionCached(R::ClassOf(lib), fnName) : nullptr;
     if (!fn) return -1;
     ue_wrap::ParamFrame f(fn);
     if (!f.valid() || !f.Set<void*>(actorParam, body) || !f.Set<void*>(L"__WorldContext", body) || !ue_wrap::Call(lib, f))
@@ -147,7 +147,7 @@ void Apply(const coop::net::CrematorHitPayload& p) {
             {
                 int firesuit = -1;
                 void* const lib = R::FindClassDefaultObject(L"lib_C");
-                void* const fn = lib ? R::FindFunction(R::ClassOf(lib), L"has equipment by name") : nullptr;
+                void* const fn = lib ? R::FindDispatchFunctionCached(R::ClassOf(lib), L"has equipment by name") : nullptr;
                 if (fn) {
                     ue_wrap::ParamFrame hf(fn);
                     const R::FName suit = ue_wrap::fname_utils::StringToFName(L"firesuit");

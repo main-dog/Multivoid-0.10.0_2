@@ -12,6 +12,8 @@
 #include "coop/player/hand_item.h"  // the sender's tool and part; this peer's own hand actor
 #include "coop/player/players_registry.h"
 #include "coop/player/remote_player.h"
+#include "coop/player/roster_ledger.h"
+#include "coop/requester_feedback/requester_feedback.h"
 #include "coop/session/net_pump.h"  // IsInAnnouncedWorld: an ATV of a world still loading is not asked about
 #include "ue_wrap/core/hot_path_guard.h"
 #include "ue_wrap/core/log.h"
@@ -46,6 +48,9 @@ UE_FACT_FN(kRowUnscrewPanel, "atv_part_intent", L"ATV_C", L"unscrewPanel", Decla
 UE_FACT_FN(kRowPutTire, "atv_part_intent", L"ATV_C", L"putTire", Declared);
 UE_FACT_FN(kRowPlayerUsedOn, "atv_part_intent", L"ATV_C", L"playerUsedOn", Declared);
 UE_FACT_FN(kRowActionOptionIndex, "atv_part_intent", L"ATV_C", L"actionOptionIndex", Declared);
+UE_FACT_FN(kRowReset, "atv_part_intent", L"ATV_C", L"resetUnscrew", Declared);
+UE_FACT_FN(kRowFuel, "atv_part_intent", L"ATV_C", L"gascanFuel", Declared);
+UE_FACT_FN(kRowRepair, "atv_part_intent", L"ATV_C", L"toolboxFix", Declared);
 constexpr int kTagPart = 0x41545650;  // 'ATVP'
 
 constexpr int      kWheels = 4;
@@ -63,10 +68,9 @@ std::atomic<coop::net::Session*> g_session{nullptr};
 bool g_watchAsked = false;
 Stats g_stats{};
 
-// HOST, per sender: its budget, and the hand state (hand_item::StatesApplied + 1) its last judged fit,
-// stow or insert stood on. One hand state gives one part.
-coop::net::IntentBucket g_buckets[coop::net::kMaxPeers];
-uint32_t g_partTakenAt[coop::net::kMaxPeers] = {};
+// A hand clearing, an off-hand update or a new occupant must not grant a second spend.
+coop::roster_ledger::PerSlotState<coop::net::IntentBucket> g_buckets;
+coop::roster_ledger::PerSlotState<uint32_t> g_partTakenAt;
 
 // CLIENT: the last unbolt or spare take asked, so a body the game re-runs every tick asks once.
 struct LastAsk {
@@ -85,13 +89,14 @@ const char* OpName(uint8_t o) {
     case op::kStowSpare:     return "stow the spare";
     case op::kInsertBattery: return "put a battery in";
     case op::kTakeSpare:     return "take the spare";
+    case op::kRefuel:        return "refuel";
+    case op::kRepair:        return "repair";
     default:                 return "?";
     }
 }
 
 bool TakesHeldPart(uint8_t o) { return o == op::kFitWheel || o == op::kStowSpare || o == op::kInsertBattery; }
 
-int8_t ClampI8(int32_t v) { return static_cast<int8_t>(v < -128 ? -128 : v > 127 ? 127 : v); }
 float Clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 // ---- CLIENT: the bodies cancelled and asked of the host ----------------------------------------
@@ -128,7 +133,7 @@ bool Ask(coop::net::Session& s, const std::wstring& key, uint8_t what, uint8_t i
     if (wheel) {
         p.durability = wheel->durability;
         p.dirt = wheel->dirt;
-        p.fixes = ClampI8(wheel->fixes);
+        p.fixes = AC::BoundedFixes(wheel->fixes);
     } else {
         p.durability = charge;
     }
@@ -240,11 +245,66 @@ sg::Verdict OnActionPre(const sg::Call& c) {
     return sg::Verdict::Cancel;
 }
 
+// Native fuel and repair calls consume the local tool. Forward only a positive
+// observed change on an idle host-owned ATV. A denied native use has no effect.
+struct Service {
+    void* actor = nullptr;
+    float before = 0.f;
+};
+template<uint8_t What> Service g_service;
+template<uint8_t What> float Level(void* a) {
+    return What == op::kRefuel ? ue_wrap::atv::GetFuel(a) : ue_wrap::atv::GetHealth(a);
+}
+template<uint8_t What> sg::Verdict BeginService(const sg::Call& c) {
+    g_service<What> = {};
+    auto* session = ClientSession();
+    if (!session || !c.object || !coop::net_pump::IsInAnnouncedWorld(c.object)) return sg::Verdict::Run;
+    coop::atv_sync::TableView v{};
+    if (!coop::atv_sync::ReadTable(ue_wrap::atv::GetKeyString(c.object), v) || v.actor != c.object ||
+        v.syncerSlot != 0) return sg::Verdict::Run;
+    g_service<What> = {c.object, Level<What>(c.object)};
+    return sg::Verdict::Run;
+}
+template<uint8_t What> void EndService(const sg::Call& c) {
+    const Service pending = g_service<What>;
+    g_service<What> = {};
+    auto* session = ClientSession();
+    if (!session || !pending.actor || pending.actor != c.object || !R::IsLive(c.object)) return;
+    const float gain = Level<What>(c.object) - pending.before;
+    if (std::isfinite(gain) && gain > 0.f)
+        Ask(*session, ue_wrap::atv::GetKeyString(c.object), What, 0, nullptr, gain);
+}
+
+// The unbolt runs on the host. Only the requesting client's progress bar should reset.
+void* g_remoteUnbolt = nullptr;
+sg::Verdict OnResetPre(const sg::Call& c) {
+    return c.object && c.object == g_remoteUnbolt ? sg::Verdict::Cancel : sg::Verdict::Run;
+}
+bool Unbolt(void* atv, int wheel, uint8_t slot) {
+    coop::requester_feedback::Scope feedback(slot, 0);
+    struct Guard {
+        void* previous = g_remoteUnbolt;
+        ~Guard() { g_remoteUnbolt = previous; }
+    } guard;
+    g_remoteUnbolt = atv;
+    return AP::RunUnscrew(atv, wheel);
+}
+
+void WatchServices() {
+    if (!sg::WatchName(kRowReset, kTagPart, &OnResetPre, nullptr))
+        UE_LOGE("atv_part: failed to register ATV_C.resetUnscrew");
+    if (!sg::WatchName(kRowFuel, kTagPart, &BeginService<op::kRefuel>, &EndService<op::kRefuel>))
+        UE_LOGE("atv_part: failed to register ATV_C.gascanFuel");
+    if (!sg::WatchName(kRowRepair, kTagPart, &BeginService<op::kRepair>, &EndService<op::kRepair>))
+        UE_LOGE("atv_part: failed to register ATV_C.toolboxFix");
+}
+
 // ---- HOST: the judge and the change --------------------------------------------------------------
 
 bool HoldsUnscrewTool(uint8_t slot) {
-    const std::wstring item = coop::hand_item::HeldItem(slot);
-    return _wcsicmp(item.c_str(), L"tool_w") == 0 || _wcsicmp(item.c_str(), L"powertool") == 0;
+    // The tool stays in hand through the unbolt. An empty hand after putting it away is not a wrench.
+    return coop::hand_item::HeldClassIs(slot, L"prop_wrenchtool_C") ||
+           coop::hand_item::HeldClassIs(slot, L"prop_powertool_C");
 }
 
 bool SpotBesideSender(uint8_t slot, ue_wrap::FVector& out) {
@@ -258,7 +318,7 @@ bool SpotBesideSender(uint8_t slot, ue_wrap::FVector& out) {
 }
 
 AP::Wheel WheelOf(const coop::net::AtvPartIntentPayload& p) {
-    return AP::Wheel{Clamp(p.durability, 0.0f, 100.0f), Clamp(p.dirt, 0.0f, 1.0f), p.fixes};
+    return AP::Wheel{Clamp(p.durability, 0.0f, 100.0f), Clamp(p.dirt, 0.0f, 1.0f), AC::BoundedFixes(p.fixes)};
 }
 
 // The part a refused fit, stow or insert took out of the sender's hand, born again beside the sender.
@@ -288,6 +348,12 @@ const char* Judge(const coop::net::AtvPartIntentPayload& p, const AC::Snapshot& 
         return snap.hasSpare ? "the spare box is occupied" : nullptr;
     case op::kInsertBattery:
         return snap.battery >= 0.0f ? "a battery is fitted" : nullptr;
+    case op::kRefuel:
+    case op::kRepair: {
+        if (!(p.durability > 0.f && p.durability <= 101.f)) return "invalid service gain";
+        const wchar_t* cls = p.op == op::kRefuel ? L"prop_gascan_C" : L"prop_toolbox_C";
+        return coop::hand_item::LastHeldClassIs(slot, cls) ? nullptr : "no matching service tool";
+    }
     case op::kTakeSpare:
         return snap.hasSpare ? nullptr : "the spare box is empty";
     default:
@@ -302,37 +368,62 @@ bool Run(void* atv, const coop::net::AtvPartIntentPayload& p, AC::Snapshot snap,
     AC::Snapshot after;
     switch (p.op) {
     case op::kRemoveWheel:
-        return AP::RunUnscrew(atv, p.index) && AC::Read(atv, after) && !(after.mask & bit);
+        return Unbolt(atv, p.index, slot) && AC::Read(atv, after) && !(after.mask & bit);
     case op::kRemoveBattery:
-        return AP::RunUnscrew(atv, -1) && AC::Read(atv, after) && after.battery < 0.0f;
-    case op::kFitWheel: {
-        const AP::Wheel w = WheelOf(p);
-        snap.mask |= bit;
-        snap.dur[p.index] = w.durability;
-        snap.dirt[p.index] = w.dirt;
-        snap.fixes[p.index] = p.fixes;
-        return AC::WriteAccumulators(atv, snap) && AC::WritePresence(atv, snap.mask, snap.hasSpare) &&
-               AC::CallVerb(atv, AC::Verb::UpdTires);
+        return Unbolt(atv, -1, slot) && AC::Read(atv, after) && after.battery < 0.0f;
+    case op::kRefuel:
+    case op::kRepair: {
+        float& level = p.op == op::kRefuel ? snap.fuel : snap.health;
+        const bool wasOut = level <= 0.f;
+        level = Clamp(level + p.durability, 0.f, 100.f);
+        if (!AC::WriteAccumulators(atv, snap)) return false;
+        if (p.op == op::kRepair) AC::CallVerb(atv, AC::Verb::UpdHealth);
+        if (wasOut && level > 0.f) AC::CallVerb(atv, AC::Verb::CheckRunout);
+        return true;
     }
+    case op::kFitWheel:
     case op::kStowSpare: {
+        const bool spare = p.op == op::kStowSpare;
         const AP::Wheel w = WheelOf(p);
-        snap.spareDur = w.durability;
-        snap.spareDirt = w.dirt;
-        snap.spareFixes = p.fixes;
-        return AC::WriteAccumulators(atv, snap) && AC::WritePresence(atv, snap.mask, true) &&
-               AC::CallVerb(atv, AC::Verb::UpdSpareTire);
+        AC::Snapshot next = snap;
+        if (spare) {
+            next.hasSpare = true;
+            next.spareDur = w.durability;
+            next.spareDirt = w.dirt;
+            next.spareFixes = AC::BoundedFixes(w.fixes);
+        } else {
+            next.mask |= bit;
+            next.dur[p.index] = w.durability;
+            next.dirt[p.index] = w.dirt;
+            next.fixes[p.index] = AC::BoundedFixes(w.fixes);
+        }
+        if (!AC::WriteAccumulators(atv, next)) return false;
+        if (!AC::WritePresence(atv, next.mask, next.hasSpare)) {
+            AC::WriteAccumulators(atv, snap);
+            return false;
+        }
+        break;
     }
     case op::kInsertBattery:
-        return AC::WriteBattery(atv, Clamp(p.durability, 0.0f, 100.0f)) && AC::CallVerb(atv, AC::Verb::UpdBattery);
+        if (!AC::WriteBattery(atv, Clamp(p.durability, 0.0f, 100.0f))) return false;
+        break;
     case op::kTakeSpare: {
         ue_wrap::FVector at{};
-        if (!SpotBesideSender(slot, at)) return false;
-        if (!AP::SpawnWheel(at, AP::Wheel{snap.spareDur, snap.spareDirt, snap.spareFixes})) return false;
-        return AC::WritePresence(atv, snap.mask, false) && AC::CallVerb(atv, AC::Verb::UpdSpareTire);
+        if (!SpotBesideSender(slot, at) || !AC::WritePresence(atv, snap.mask, false)) return false;
+        if (!AP::SpawnWheel(at, AP::Wheel{snap.spareDur, snap.spareDirt, snap.spareFixes})) {
+            if (!AC::WritePresence(atv, snap.mask, true)) UE_LOGE("atv_part: spare rollback failed");
+            return false;
+        }
+        break;
     }
     default:
         return false;
     }
+    // Ownership changed. A reducer failure cannot turn a committed fit into a refund.
+    const auto verb = p.op == op::kFitWheel ? AC::Verb::UpdTires :
+                      p.op == op::kInsertBattery ? AC::Verb::UpdBattery : AC::Verb::UpdSpareTire;
+    if (!AC::CallVerb(atv, verb)) UE_LOGW("atv_part: committed %s but refresh failed", OpName(p.op));
+    return true;
 }
 
 }  // namespace
@@ -341,13 +432,15 @@ void Install(coop::net::Session* session) {
     g_session.store(session, std::memory_order_release);
     if (g_watchAsked) return;
     g_watchAsked = true;
-    const bool ok = sg::WatchName(kRowUnscrewPanel, kTagPart, &OnUnscrewPre, nullptr) &&
-                    sg::WatchName(kRowPutTire, kTagPart, &OnPutTirePre, nullptr) &&
-                    sg::WatchName(kRowPlayerUsedOn, kTagPart, &OnPlayerUsedOnPre, nullptr) &&
-                    sg::WatchName(kRowActionOptionIndex, kTagPart, &OnActionPre, nullptr);
-    if (!ok)
-        UE_LOGE("atv_part: the script gate refused a watch on ATV_C -- for the rest of this process a client's "
-                "wheel, spare or battery work changes only its own copy");
+    const auto watch = [](const auto& row, auto pre, const char* name) {
+        if (!sg::WatchName(row, kTagPart, pre, nullptr))
+            UE_LOGE("atv_part: failed to register ATV_C.%s", name);
+    };
+    watch(kRowUnscrewPanel, &OnUnscrewPre, "unscrewPanel");
+    watch(kRowPutTire, &OnPutTirePre, "putTire");
+    watch(kRowPlayerUsedOn, &OnPlayerUsedOnPre, "playerUsedOn");
+    watch(kRowActionOptionIndex, &OnActionPre, "actionOptionIndex");
+    WatchServices();
 }
 
 void OnIntent(coop::net::Session& session, const coop::net::AtvPartIntentPayload& payload, uint8_t senderSlot) {
@@ -369,7 +462,7 @@ void OnIntent(coop::net::Session& session, const coop::net::AtvPartIntentPayload
         // The hand is judged before the pace: the client destroyed its part when it asked, so a paced
         // ask that did carry a part owes it back. One part per hand state keeps a flood from minting more.
         if (TakesHeldPart(payload.op)) {
-            const uint32_t handState = coop::hand_item::StatesApplied(senderSlot) + 1;
+            const uint32_t handState = coop::hand_item::MainHoldSeq(senderSlot);
             if (!coop::hand_item::LastHeldClassIs(senderSlot,
                                                   payload.op == op::kInsertBattery ? kBatteryClass : kWheelClass))
                 why = "the sender's hand did not hold that part last";
@@ -427,8 +520,6 @@ void OnDisconnect() {
                 static_cast<unsigned long long>(g_stats.refused), static_cast<unsigned long long>(g_stats.refunded));
     g_stats = Stats{};
     g_lastAsk = LastAsk{};
-    for (auto& b : g_buckets) b.Reset();
-    for (auto& t : g_partTakenAt) t = 0;
 }
 
 }  // namespace coop::atv_part_intent

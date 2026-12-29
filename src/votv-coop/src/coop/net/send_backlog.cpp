@@ -12,6 +12,7 @@
 #include "ue_wrap/core/log.h"
 
 #include <algorithm>
+#include <map>
 #include <cstdio>
 #include <cstring>
 #include <utility>
@@ -123,7 +124,7 @@ SendOutcome SendBacklog::SendLocked_(SlotQ& s, int slot, int lane, uint32_t hCon
             s.fatalReason = "send backlog over byte cap (link too slow for the session)";
         }
         s.hConn = hConn;
-        const uint8_t kind = len >= static_cast<int>(sizeof(PacketHeader) + sizeof(ReliableHeader))
+        const uint16_t kind = len >= static_cast<int>(sizeof(PacketHeader) + sizeof(ReliableHeader))
                                  ? reinterpret_cast<const ReliableHeader*>(wire + sizeof(PacketHeader))->kind
                                  : uint8_t{0};
         s.joinQ.emplace_back(wire, wire + len);
@@ -337,7 +338,7 @@ void SendBacklog::CloseJoinGate(int slot) {
     const auto now = std::chrono::steady_clock::now();
 
     // The close line: the window, what the gate held, and how long each held message waited.
-    uint32_t perKind[256] = {};
+    std::map<uint16_t, uint32_t> perKind;
     std::vector<long long> delays;
     delays.reserve(s.joinStamps.size());
     for (const auto& st : s.joinStamps) {
@@ -345,8 +346,7 @@ void SendBacklog::CloseJoinGate(int slot) {
         delays.push_back(std::chrono::duration_cast<std::chrono::milliseconds>(now - st.at).count());
     }
     std::vector<std::pair<uint32_t, int>> byCount;  // (count, kind id), the top eight by count
-    for (int k = 0; k < 256; ++k)
-        if (perKind[k] > 0) byCount.emplace_back(perKind[k], k);
+    for (const auto& [k, count] : perKind) byCount.emplace_back(count, k);
     std::sort(byCount.begin(), byCount.end(), [](const auto& a, const auto& b) {
         return a.first != b.first ? a.first > b.first : a.second < b.second;
     });

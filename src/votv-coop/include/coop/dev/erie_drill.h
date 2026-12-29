@@ -24,4 +24,6 @@ void ClientStep(const std::string& name);
 void HostStep(const std::string& name, uint64_t sinceFireMs);
 void OnDisconnect();
 
+// Staged quest contact through the same handler as the event drill.
+bool QuestContact(void* plush, void* other);
 }  // namespace coop::dev::erie_drill

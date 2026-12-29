@@ -13,6 +13,8 @@
 
 #include "imgui.h"
 
+#include <windows.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -39,6 +41,33 @@ std::vector<std::string> g_outDevices;
 char g_micCurrent[160] = {};
 char g_outCurrent[160] = {};
 char g_pttKey[32] = {};
+bool g_capturingPtt = false;
+bool g_captureSkipClickFrame = false;
+
+bool FormatCapturedVk(int vk, char* out, size_t cap) {
+    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) {
+        std::snprintf(out, cap, "%c", static_cast<char>(vk));
+        return true;
+    }
+    std::snprintf(out, cap, "0x%X", vk);
+    return true;
+}
+
+int PollCapturedPttVk() {
+    static const int kCandidates[] = {
+        'A','B','C','D','E','F','G','H','I','J','K','L','M',
+        'N','O','P','Q','R','S','T','U','V','W','X','Y','Z',
+        '0','1','2','3','4','5','6','7','8','9',
+        VK_F2,VK_F3,VK_F4,VK_F5,VK_F6,VK_F7,VK_F8,VK_F9,VK_F10,VK_F11,VK_F12,
+        VK_MBUTTON,VK_XBUTTON1,VK_XBUTTON2,
+        VK_SHIFT,VK_CONTROL,VK_MENU,VK_CAPITAL,VK_TAB,VK_SPACE,
+        VK_OEM_1,VK_OEM_2,VK_OEM_4,VK_OEM_5,VK_OEM_6,VK_OEM_7,VK_OEM_COMMA,VK_OEM_MINUS,VK_OEM_PERIOD,VK_OEM_PLUS,
+    };
+    for (int vk : kCandidates) {
+        if ((::GetAsyncKeyState(vk) & 0x8000) != 0) return vk;
+    }
+    return 0;
+}
 
 // Each slider's handle value -- stored on every frame the handle is held, and on the frame a
 // typed value (Ctrl+click, Enter) applies, when the item is already inactive -- and whether an
@@ -101,7 +130,7 @@ void Toggle() {
     if (g_open) g_devicesFresh = false;  // re-enumerate on each open
 }
 
-void Close() { g_open = false; }
+void Close() { g_open = false; g_capturingPtt = false; }
 
 bool IsOpen() { return g_open; }
 
@@ -194,6 +223,26 @@ void Render() {
         l10n::Fmt(pttLabel, sizeof(pttLabel), l10n::T("Push-to-talk (key: %s)"), g_pttKey);
         if (ImGui::RadioButton(l10n::Label(pttLabel, "push_to_talk"), &mode, 0))
             coop::config::SetValue(::coop::config_registry::rows::voice_mode, "ptt");
+        ImGui::SameLine();
+        if (g_capturingPtt) {
+            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "%s",
+                               l10n::T("Press a key (Esc cancels)..."));
+            if (g_captureSkipClickFrame) {
+                g_captureSkipClickFrame = false;
+            } else if ((::GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
+                g_capturingPtt = false;
+            } else if (const int vk = PollCapturedPttVk(); vk != 0) {
+                char buf[16]{};
+                if (FormatCapturedVk(vk, buf, sizeof(buf))) {
+                    std::snprintf(g_pttKey, sizeof(g_pttKey), "%s", buf);
+                    coop::config::SetValue(::coop::config_registry::rows::voice_ptt_key, buf);
+                }
+                g_capturingPtt = false;
+            }
+        } else if (ImGui::SmallButton(l10n::Label(l10n::T("Bind key"), "bind_ptt_key"))) {
+            g_capturingPtt = true;
+            g_captureSkipClickFrame = true;
+        }
         ImGui::SameLine();
         ImGui::TextDisabled("(?)");
         if (ImGui::IsItemHovered()) {

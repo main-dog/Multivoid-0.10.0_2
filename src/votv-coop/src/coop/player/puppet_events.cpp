@@ -8,22 +8,20 @@
 #include "ue_wrap/core/hot_path_guard.h"
 
 #include <array>
+#include <vector>
 
 namespace coop::puppet_events {
 namespace {
 
-constexpr int kMaxListeners = 4;
+
 
 template <typename Fn>
 struct List {
-    std::array<Fn, kMaxListeners> fn{};
-    int count = 0;
-
+    std::vector<Fn> fn;
     bool Add(Fn f) {
-        for (int i = 0; i < count; ++i)
+        for (size_t i = 0; i < fn.size(); ++i)
             if (fn[i] == f) return true;
-        if (count == kMaxListeners) return false;
-        fn[count++] = f;
+        fn.push_back(f);
         return true;
     }
 };
@@ -55,8 +53,8 @@ void Announce(uint8_t slot, const coop::net::PoseSnapshot& pose) {
     const Seen was = g_seen[slot];
     g_seen[slot] = now;
     if (was != Seen::Nothing && was != now)
-        for (int i = 0; i < g_life.count; ++i) g_life.fn[i](slot, alive);
-    for (int i = 0; i < g_pose.count; ++i) g_pose.fn[i](slot, pose);
+        for (size_t i = 0, n = g_life.fn.size(); i < n; ++i) g_life.fn[i](slot, alive);
+    for (size_t i = 0, n = g_pose.fn.size(); i < n; ++i) g_pose.fn[i](slot, pose);
 }
 
 void ForgetSlot(uint8_t slot) {

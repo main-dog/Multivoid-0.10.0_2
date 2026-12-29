@@ -21,4 +21,10 @@ namespace coop::bed_event_gate {
 // register is said in one ERROR line. Any thread.
 void Install(coop::net::Session* session);
 
+// HOST: replay active bedEvent / treehouseSleep to a late joiner so their next wake receives it (RAW-125/135).
+void QueueConnectBroadcastForSlot(int peerSlot);
+
+// Session teardown cleanup.
+void OnDisconnect();
+
 }  // namespace coop::bed_event_gate

@@ -23,6 +23,8 @@ struct Spec {
 };
 
 constexpr Spec kSpecs[] = {
+    {"jlDream",   "dreambase",   L"dreamer_dreambase_C", false},
+    {"jlDreamLeaves", "dreambase", L"dreamer_dreambase_C", false},
     {"jlBorg",    "borgRozital", L"rozitBorg_C",  true},
     {"jlSalt",    "salt",        L"saltpile_C",   false},
     {"jlMorning", "morningGay",  L"morningUfo_C", true},
@@ -95,6 +97,18 @@ void HostStep(const std::string& name, uint64_t since) {
     const Spec* s = SpecOf(name);
     if (!s) return;
     if (SayDue(since, g_lastSayHost)) Say("H", *s, since);
+    if (name == "jlDreamLeaves" && !g_held && since >= 5000) {
+        g_held = true;
+        void* cls = R::FindClass(L"grime_fallenLeaves_C");
+        if (cls && CountLive(L"grime_fallenLeaves_C") < 96) {
+            int added = 0;
+            for (int i = 0; i < 96; ++i) {
+                const ue_wrap::FVector at{-1200.f + (i % 12) * 25.f, 1120.f + (i / 12) * 25.f, 6230.f};
+                if (E::SpawnActor(cls, at)) ++added;
+            }
+            UE_LOGI("[B13] H leaf burst=%d", added);
+        }
+    }
     if (s->hold && !g_held && since >= kHoldAfterMs) {
         for (void* obj : R::FindObjectsByClass(s->product)) {
             if (!obj || !R::IsLive(obj) || R::NameStartsWith(R::NameOf(obj), L"Default__")) continue;

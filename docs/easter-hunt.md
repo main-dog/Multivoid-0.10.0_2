@@ -22,7 +22,7 @@ Left alone, each of these would run on every peer for itself. The hunt is the ho
 
 - **The well.** The zone's tick is refused on a client, so the host alone counts. The host's `playAnimation` is told to every
   client as `EventCue` 161 and the client calls `playAnimation` on its own zone. The animation's graph mints the bunny at its
-  resume entry 1276: that resume is refused on a client and the graph's tail (entry 1456) is entered from the lane's tick, so the
+  resume entry 1291 in 0.10.0_2. The client refuses that resume and enters the graph's tail (entry 1471) from the lane's tick, so the
   client's zone ends its animation as the host's does and mints nothing.
 - **The bunny.** `ominousBunny_C` and `superHolyShitAngryBunny_C` are world actors of the host (allowlisted; minted by
   `easterZone_C` and `ominousBunny_C`; a loaded bunny is adopted as the save twin). The copy keeps its own tick, which only turns
@@ -68,7 +68,7 @@ The bunny reaches a joiner as any world actor does, and its state is sent again 
 
 | Limit | Evidence |
 |---|---|
-| The closing talk, the cue 162 and the achievement were never run: a drill that finishes the hunt would grant `eastercomplete` to the test machine's profile | `[RD]` `ominousBunny_C.finishTalking_eggsCollected`; the code is `easter_hunt::OnEndPre` and `OnCue` |
+| The guest started the closing talk once after twelve accepted eggs in `b13_easter01`. Finishing the talk, cue 162 and the achievement remain unverified. The drill does not force an achievement on the test profile. | `[V]` talk start, `[RD]` `ominousBunny_C.finishTalking_eggsCollected`, `easter_hunt::OnEndPre` and `OnCue` |
 | The zone's own carrot count starting the animation was not run (out of season the tick does not count); the drill calls `playAnimation` on the host as the tick does | `[RD]` `easterZone_C.ReceiveTick` |
 | A joiner whose save already holds a bunny (the save-twin adoption) was not run | `[RD]` `coop/world/world_actor_mirror` |
 | The closing talk starts on a copy when `collectedEggs` rises, whoever handed the last egg in, so every player hears it; a player who does not read it to its end still gets the achievement with the host's | by design |
@@ -87,4 +87,4 @@ gave one angry bunny on each peer, the client's copy's own mint refused. No scri
 | the zone's cue and tail, the bunny's intents and state, the end's cue | `coop/world/easter_hunt`; the routing in `coop/dispatch/event_dispatch_prop_drive`, `coop/dispatch/event_dispatch_intent`, `coop/world/event_cue_sync`; the ticks in `coop/world/event_lanes`; the joiner's resend in `coop/session/connect_replay` |
 | the refusals on a copy (zone tick, `spawnEgg`, `throwItems`, `ReceiveDestroyed`) | `coop/world/spawn_authority` |
 | the bunnies as world actors | `ue_wrap/core/sdk_profile_names.h`, `coop/creatures/npc_world_enum`, `coop/world/world_actor_mirror` |
-| the drill | `coop/dev/easter_drill` (`easterHunt`) |
+| the drill | `coop/dev/easter_drill` (`easterHunt` for early destruction, `easterFinal` for all twelve guest submissions) |

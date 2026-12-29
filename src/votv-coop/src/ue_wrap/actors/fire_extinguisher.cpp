@@ -101,4 +101,18 @@ bool ReadThrusting(void* ext, bool& out) {
     return ReadBool(ext, g_thrusting, P::name::FireExtThrustingProp, out);
 }
 
+bool WriteCharge(void* ext, float life) {
+    if (!IsExtinguisher(ext) || !Resolve(g_charge, ext, P::name::FireExtChargeProp, false)) return false;
+    *reinterpret_cast<float*>(reinterpret_cast<uint8_t*>(ext) + g_charge.offset) = life;
+    return true;
+}
+
+bool WriteSpraying(void* ext, bool firing) {
+    if (!IsExtinguisher(ext) || !Resolve(g_spraying, ext, P::name::FireExtSprayingProp, /*isBool=*/true)) return false;
+    uint8_t* byte = reinterpret_cast<uint8_t*>(ext) + g_spraying.offset;
+    if (firing) *byte |= g_spraying.mask;
+    else *byte &= static_cast<uint8_t>(~g_spraying.mask);
+    return true;
+}
+
 }  // namespace ue_wrap::fire_extinguisher

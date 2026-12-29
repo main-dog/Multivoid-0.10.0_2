@@ -16,6 +16,7 @@
 #include "ue_wrap/engine/engine.h"
 #include "ue_wrap/core/game_thread.h"
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/core/object_index.h"  // InstancesWhere (RAW-074)
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/ufunction_hook.h"
 #include "ue_wrap/engine/world_identity.h"
@@ -262,8 +263,9 @@ void* ActiveInterfaceResolving() {
     return ActiveInterfaceFrom(mp);
 }
 
-// The keystroke path: memory reads only. A dead or unpublished pawn answers "no interface",
-// failing toward the game like every other unknown here.
+// The keystroke path: memory reads only. During pawn transitions, fall back to the last
+// tick-resolved interface-owns-text flag (fail-closed toward game text) rather than
+// opening hotkeys mid-transition.
 void* ActiveInterfaceCached() {
     void* mp = g_localPawn.Get();
     if (!mp) return nullptr;
@@ -289,6 +291,7 @@ bool DrillForcesInterface() {
 // must never resolve.
 bool InterfaceOwnsTextLive(bool resolving) {
     if (DrillForcesInterface()) return true;
+    if (!resolving && !g_localPawn.Get()) return g_ifaceOwnsText.load(std::memory_order_relaxed);
     return (resolving ? ActiveInterfaceResolving() : ActiveInterfaceCached()) != nullptr;
 }
 
@@ -486,23 +489,43 @@ void TickGameThread(bool doFullScan) {
         Remember(lastOwner);
     }
 
-    const int32_t n = R::NumObjects();
-    for (int32_t i = 0; i < n && !owns; ++i) {
-        void* o = R::ObjectAt(i);
-        if (!o || o == g_lastOwner.Raw()) continue;  // already asked (identity compare only)
-        void* cls = R::ClassOf(o);
-        if (!DerivesFromUserWidget(cls)) continue;
-        // NameStartsWith: a ToString per widget per scan allocated.
-        if (R::NameStartsWith(R::NameOf(o), L"Default__")) continue;
-        if (!R::IsLive(o)) continue;
-        if (!IsLiveWidgetInstance(o)) continue;
-        ++asked;
-        if (OwnsUserZeroFocus(o)) { owns = true; Remember(o); g_lastOwner.Set(o); }
+    int32_t scanned = 0;
+    if (ue_wrap::object_index::IsSeeded()) {
+        std::vector<void*> widgets;
+        auto isWidgetCls = [](void* cls, void*) -> bool {
+            return DerivesFromUserWidget(cls);
+        };
+        ue_wrap::object_index::InstancesWhere(isWidgetCls, nullptr, widgets);
+        scanned = static_cast<int32_t>(widgets.size());
+        for (void* o : widgets) {
+            if (owns) break;
+            if (!o || o == g_lastOwner.Raw()) continue;
+            if (R::NameStartsWith(R::NameOf(o), L"Default__")) continue;
+            if (!R::IsLive(o)) continue;
+            if (!IsLiveWidgetInstance(o)) continue;
+            ++asked;
+            if (OwnsUserZeroFocus(o)) { owns = true; Remember(o); g_lastOwner.Set(o); }
+        }
+    } else {
+        const int32_t n = R::NumObjects();
+        scanned = n;
+        for (int32_t i = 0; i < n && !owns; ++i) {
+            void* o = R::ObjectAt(i);
+            if (!o || o == g_lastOwner.Raw()) continue;  // already asked (identity compare only)
+            void* cls = R::ClassOf(o);
+            if (!DerivesFromUserWidget(cls)) continue;
+            // NameStartsWith: a ToString per widget per scan allocated.
+            if (R::NameStartsWith(R::NameOf(o), L"Default__")) continue;
+            if (!R::IsLive(o)) continue;
+            if (!IsLiveWidgetInstance(o)) continue;
+            ++asked;
+            if (OwnsUserZeroFocus(o)) { owns = true; Remember(o); g_lastOwner.Set(o); }
+        }
     }
     if (passT0) {
         UE_LOGI("[perf] input_owner scan: %d of %d objects asked, %llu reflected calls, %.2f ms "
                 "(one frame, once a second)",
-                asked, n, R::CoopCallCountTotal() - passCalls0,
+                asked, scanned, R::CoopCallCountTotal() - passCalls0,
                 PP::TicksToMs(PP::NowTicks() - passT0));
     }
     if (!owns) g_lastOwner.Reset();

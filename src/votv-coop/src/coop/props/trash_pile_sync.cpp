@@ -20,6 +20,7 @@
 #include "ue_wrap/core/types.h"
 
 #include <atomic>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <iterator>
@@ -119,6 +120,7 @@ void HubMatch(void*, void* obj) {
 size_t HubPassComplete(void*, bool /*isFull*/, uint32_t worldGen) {
     size_t before = g_index.size();
     for (auto& f : g_scanFound) {
+        g_depletedKeys.erase(f.key);
         auto& e = g_index[f.key];
         if (e.actor != f.obj) { e.actor = f.obj; e.idx = f.idx; }
         e.x = f.loc.X; e.y = f.loc.Y; e.z = f.loc.Z;
@@ -201,7 +203,65 @@ void ApplyToLive(Entry& e, const std::wstring& key, int16_t wa, int16_t wb, bool
             na, nb, key.c_str(), fromSlot, adopt ? ", adopt" : "");
 }
 
+// Check a slice at a time. No actor creation or pickup is replayed. Amounts
+// only decrease after a join, so an answer in flight cannot undo a fresh use.
+using Digest = coop::net::PileResyncRequestPayload;
+constexpr unsigned kBuckets = 16;
+uint8_t g_bucket = 0;
+Clock::time_point g_nextDigest{};
+std::array<Clock::time_point, coop::net::kMaxPeers> g_nextAnswer{};
+uint64_t KeyHash(const std::wstring& key) { return Fnv1a(key, 1469598103934665603ull); }
+
+Digest Checksum(uint8_t bucket) {
+    Digest d{};
+    d.bucket = bucket;
+    for (auto& [key, e] : g_index) {
+        const uint64_t h = KeyHash(key);
+        if (h % kBuckets != bucket || e.lastA < 0 || !R::IsLiveByIndex(e.actor, e.idx)) continue;
+        const uint32_t pair = (uint32_t(e.lastA) << 16) | uint16_t(e.lastB);
+        d.digest += (uint32_t(h >> 32) ^ pair) * (uint32_t(h >> 8) | 1u);
+        ++d.count;
+    }
+    return d;
+}
 }  // namespace
+
+void OnResync(coop::net::Session& s, const Digest& p, int slot) {
+    using namespace coop::net;
+    if (!IndexCurrent() || p.bucket >= kBuckets || !s.connected()) return;
+    if (s.role() != Role::Host) {
+        if (slot != 0 || p.request != 0 || !coop::net_pump::HasAnnouncedWorldReady()) return;
+        Digest mine = Checksum(p.bucket);
+        if (mine.digest == p.digest && mine.count == p.count) return;
+        mine.request = 1;
+        if (s.SendReliable(ReliableKind::PileResyncRequest, &mine, sizeof(mine)))
+            UE_LOGI("[PILE-RESYNC] mismatch bucket=%u count=%u host=%u requested", p.bucket, mine.count, p.count);
+        return;
+    }
+    if (p.request != 1 || slot <= 0 || slot >= kMaxPeers || !s.IsSlotWorldReady(slot)) return;
+    const auto now = Clock::now();
+    if (now < g_nextAnswer[slot]) return;
+    g_nextAnswer[slot] = now + std::chrono::milliseconds(750);
+    const Digest ours = Checksum(p.bucket);
+    if (ours.digest == p.digest && ours.count == p.count) return;
+    size_t n = 0;
+    for (auto& [key, e] : g_index) {
+        if (KeyHash(key) % kBuckets != p.bucket || !R::IsLiveByIndex(e.actor, e.idx)) continue;
+        int32_t a = 0, b = 0;
+        if (!UP::ReadTrashPileAmounts(e.actor, a, b)) continue;
+        SendState(&s, key, a, b, false, slot);
+        ++n;
+    }
+    // A missed last use is a tombstone. Never replay it over a replacement.
+    for (const auto& key : g_depletedKeys) {
+        if (KeyHash(key) % kBuckets != p.bucket || g_index.contains(key)) continue;
+        PropDestroyPayload death{};
+        for (wchar_t c : key)
+            if (death.key.len < 31) death.key.data[death.key.len++] = char(c);
+        s.SendReliableToSlot(slot, ReliableKind::PropDestroy, &death, sizeof(death));
+    }
+    UE_LOGI("[PILE-RESYNC] answer slot=%d bucket=%u counters=%zu", slot, p.bucket, n);
+}
 
 void Install(coop::net::Session* session) {
     g_session.store(session, std::memory_order_release);
@@ -326,6 +386,14 @@ void Tick(bool inTransition) {
     }
     if (now < g_nextPoll) return;
     g_nextPoll = now + kPollEvery;
+    if (!inTransition && s->role() == coop::net::Role::Host && now >= g_nextDigest) {
+        g_nextDigest = now + std::chrono::seconds(1);
+        const auto p = Checksum(g_bucket);
+        g_bucket = (g_bucket + 1) % kBuckets;
+        for (int slot = 1; slot < coop::net::kMaxPeers; ++slot)
+            if (s->IsSlotWorldReady(slot))
+                s->SendReliableToSlot(slot, coop::net::ReliableKind::PileResyncRequest, &p, sizeof(p));
+    }
 
     void* local = coop::players::Registry::Get().Local();
     ue_wrap::FVector cam{};
@@ -381,6 +449,9 @@ void Tick(bool inTransition) {
 }
 
 void OnDisconnect() {
+    g_nextAnswer = {};
+    g_nextDigest = {};
+    g_bucket = 0;
     g_index.clear();
     g_pending.clear();
     g_depletedKeys.clear();

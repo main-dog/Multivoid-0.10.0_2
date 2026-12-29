@@ -1,8 +1,10 @@
 // coop/props/snapshot_census.cpp -- see header.
 
 #include "coop/props/snapshot_census.h"
+#include "coop/props/snapshot_census_wire.h"
 
 #include "ue_wrap/actors/prop.h"         // IsChipPile
+#include "ue_wrap/core/object_index.h"   // InstancesWhere (RAW-074)
 #include "ue_wrap/core/reflection.h"   // NumObjects / ObjectAt / IsLive / ClassNameOf
 #include "ue_wrap/core/log.h"
 
@@ -28,12 +30,26 @@ int BuildHostTail(std::vector<uint8_t>& outTail, int budgetBytes) {
     // registry -> never expressed; they are still counted here. IsTrashActor is a cheap class-hierarchy
     // test (no per-object string alloc); ClassNameOf runs only for the actual piles and clumps.
     std::unordered_map<std::wstring, uint32_t> byClass;
-    const int32_t n = R::NumObjects();
-    for (int32_t i = 0; i < n; ++i) {
-        void* o = R::ObjectAt(i);
-        if (!o || !R::IsLive(o)) continue;
-        if (!ue_wrap::prop::IsTrashActor(o)) continue;   // both resting forms are in the sweep's universe
-        ++byClass[R::ClassNameOf(o)];
+    if (ue_wrap::object_index::IsSeeded()) {
+        std::vector<void*> trashObjs;
+        auto isTrashCls = [](void* cls, void*) -> bool {
+            return ue_wrap::prop::IsTrashClassName(R::ToString(R::NameOf(cls)),
+                                                   &ue_wrap::object_index::ClassByName);
+        };
+        ue_wrap::object_index::InstancesWhere(isTrashCls, nullptr, trashObjs);
+        for (void* o : trashObjs) {
+            if (!o || !R::IsLive(o)) continue;
+            if (!ue_wrap::prop::IsTrashActor(o)) continue;
+            ++byClass[R::ClassNameOf(o)];
+        }
+    } else {
+        const int32_t n = R::NumObjects();
+        for (int32_t i = 0; i < n; ++i) {
+            void* o = R::ObjectAt(i);
+            if (!o || !R::IsLive(o)) continue;
+            if (!ue_wrap::prop::IsTrashActor(o)) continue;   // both resting forms are in the sweep's universe
+            ++byClass[R::ClassNameOf(o)];
+        }
     }
 
     // Order by count DESC so the MASS classes (the only ones a wipe is catastrophic for) always
@@ -42,28 +58,10 @@ int BuildHostTail(std::vector<uint8_t>& outTail, int budgetBytes) {
     std::sort(ranked.begin(), ranked.end(),
               [](const auto& l, const auto& r) { return l.second > r.second; });
 
-    outTail.clear();
-    outTail.resize(2);  // reserve the uint16 classCount header
     int emitted = 0, omitted = 0;
     uint32_t omittedTopCount = 0;
     std::wstring omittedTopCls;
-    for (const auto& [cls, cnt] : ranked) {
-        const uint16_t nameLen = static_cast<uint16_t>(cls.size());
-        const int entryBytes = 2 + static_cast<int>(nameLen) * 2 + 4;
-        if (static_cast<int>(outTail.size()) + entryBytes > budgetBytes) {
-            ++omitted;
-            if (cnt > omittedTopCount) { omittedTopCount = cnt; omittedTopCls = cls; }
-            continue;
-        }
-        size_t off = outTail.size();
-        outTail.resize(off + static_cast<size_t>(entryBytes));
-        std::memcpy(&outTail[off], &nameLen, 2);                        off += 2;
-        std::memcpy(&outTail[off], cls.data(), static_cast<size_t>(nameLen) * 2); off += static_cast<size_t>(nameLen) * 2;
-        std::memcpy(&outTail[off], &cnt, 4);
-        ++emitted;
-    }
-    const uint16_t cc = static_cast<uint16_t>(emitted);
-    std::memcpy(&outTail[0], &cc, 2);
+    EncodeCompactTail(ranked, budgetBytes, outTail, emitted, omitted, omittedTopCount, omittedTopCls);
 
     if (omitted > 0) {
         UE_LOGW("snapshot_census: emitted %d class(es), OMITTED %d small class(es) over the %d-byte "
@@ -71,8 +69,8 @@ int BuildHostTail(std::vector<uint8_t>& outTail, int budgetBytes) {
                 emitted, omitted, budgetBytes, omittedTopCount, omittedTopCls.c_str());
     }
     UE_LOGI("snapshot_census: host completeness census built -- %d chipPile class(es) total, %d emitted "
-            "on the wire (top: %u x '%ls')",
-            static_cast<int>(ranked.size()), emitted,
+            "on the wire (%zu/%d bytes, compact; top: %u x '%ls')",
+            static_cast<int>(ranked.size()), emitted, outTail.size(), budgetBytes,
             ranked.empty() ? 0u : ranked.front().second,
             ranked.empty() ? L"(none)" : ranked.front().first.c_str());
     return emitted;
@@ -81,28 +79,9 @@ int BuildHostTail(std::vector<uint8_t>& outTail, int budgetBytes) {
 void SetFromWire(const uint8_t* tail, size_t len) {
     g_hostCensus.clear();
     g_have = false;
-    if (!tail || len < 2) return;
-    size_t off = 0;
-    uint16_t cc = 0;
-    std::memcpy(&cc, tail + off, 2);
-    off += 2;
-    for (uint16_t i = 0; i < cc; ++i) {
-        if (off + 2 > len) { UE_LOGW("snapshot_census: truncated tail (name len) -- ignoring rest"); break; }
-        uint16_t nameLen = 0;
-        std::memcpy(&nameLen, tail + off, 2);
-        off += 2;
-        if (off + static_cast<size_t>(nameLen) * 2 + 4 > len) {
-            UE_LOGW("snapshot_census: truncated tail (entry body) -- ignoring rest");
-            break;
-        }
-        std::wstring cls;
-        cls.resize(nameLen);
-        if (nameLen > 0) std::memcpy(&cls[0], tail + off, static_cast<size_t>(nameLen) * 2);
-        off += static_cast<size_t>(nameLen) * 2;
-        uint32_t cnt = 0;
-        std::memcpy(&cnt, tail + off, 4);
-        off += 4;
-        g_hostCensus[cls] = cnt;
+    const char* truncReason = nullptr;
+    if (!DecodeTail(tail, len, g_hostCensus, &truncReason) && truncReason) {
+        UE_LOGW("snapshot_census: truncated tail (%s) -- ignoring rest", truncReason);
     }
     g_have = !g_hostCensus.empty();
     if (g_have) {

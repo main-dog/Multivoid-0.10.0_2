@@ -15,6 +15,7 @@
 
 #include "coop/player/hit_intent.h"  // CLIENT->HOST a swing that hit a creature's mirror
 #include "coop/creatures/kerfur_convert_host.h"
+#include "coop/world/event_prop.h"
 #include "coop/creatures/roach_sync.h"    // CLIENT->HOST local roach consumption intent
 #include "coop/interactables/camera_toggle_intent.h"  // CLIENT->HOST use of a security camera, or its laptop light button
 #include "coop/interactables/door_verb_intent.h"  // CLIENT->HOST press, hit or pry of a base door
@@ -28,8 +29,17 @@
 #include "coop/interactables/desk_verb_intent.h"  // a press on the main desk's save family, and its answers
 #include "coop/element/element.h"  // kInvalidId
 #include "coop/interactables/coffee_intent.h"
+#include "coop/interactables/kitchen_appliance_sync.h"
+#include "coop/interactables/cover_sync.h"
+#include "coop/props/child_break_sync.h"
+#include "coop/interactables/camera_sync.h"
+#include "coop/interactables/cargo_lift_sync.h"
+#include "coop/interactables/prop_switch_sync.h"
+#include "coop/interactables/gasoline_sync.h"
+#include "coop/interactables/laptop_parts_sync.h"
 #include "coop/interactables/microwave_sync.h"
 #include "coop/interactables/miner_sync.h"
+#include "coop/interactables/power_devices_sync.h"
 #include "coop/props/pack_trash_intent.h"  // CLIENT->HOST bagging of a pile or clump
 #include "coop/props/prop_act_host.h"  // CLIENT->HOST a take or use of a shared prop, and its commit
 #include "coop/props/prop_act_request.h"  // HOST->CLIENT its answer
@@ -46,6 +56,7 @@
 #include "coop/world/erie_sync.h"  // CLIENT->HOST a hit on the Erie plush by a prop of its quest, on the same message
 #include "coop/world/salt_rocket_ignite.h"  // CLIENT->HOST a light on a salt rocket, judged and performed on the host
 #include "coop/props/trash_channel.h"
+#include "coop/props/trash_pile_sync.h"
 
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/types.h"  // ue_wrap::FVector (ThrowIntent camFwd)
@@ -328,6 +339,14 @@ bool HandleIntentEvent(net::Session& session,
                                                    static_cast<uint8_t>(msg.senderPeerSlot));
         break;
     }
+    case net::ReliableKind::EventPropIntent: {
+        if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers ||
+            msg.payloadLen != sizeof(net::EventPropIntentPayload)) break;
+        net::EventPropIntentPayload p{};
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::event_prop::OnIntent(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
     case net::ReliableKind::CoffeeActionIntent: {
         if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers) {
             UE_LOGW("event_feed: CoffeeActionIntent dropped (role or sender slot %d)", msg.senderPeerSlot);
@@ -362,8 +381,88 @@ bool HandleIntentEvent(net::Session& session,
         if (msg.payloadLen != sizeof(p)) break;
         std::memcpy(&p, msg.payload, sizeof(p));
         if (p.key.len == 0 || p.key.len > sizeof(p.key.data)) break;
-        if (p.op < net::miner_op::kUpgradeSlot || p.op > net::miner_op::kClaimPoints) break;
+        if (p.op < net::miner_op::kUpgradeSlot || p.op > net::miner_op::kExtinguish) break;
         coop::miner_sync::OnActionIntent(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::LaptopPartsIntent: {
+        if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers) break;
+        net::LaptopPartsIntentPayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::laptop_parts_sync::OnIntent(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::PowerDeviceIntent: {
+        if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers) break;
+        net::PowerDeviceIntentPayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::power_devices_sync::OnIntent(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::KitchenActionIntent: {
+        if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers) break;
+        net::KitchenActionIntentPayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::kitchen_appliance_sync::OnIntent(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::CoverIntent: {
+        if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers) break;
+        net::CoverIntentPayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::cover_sync::OnIntent(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::ChildBreakIntent: {
+        if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers) break;
+        net::ChildBreakIntentPayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::child_break_sync::OnIntent(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::CameraSyncIntent: {
+        if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers) break;
+        net::CameraSyncIntentPayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::camera_sync::OnIntent(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::PropSwitchIntent: {
+        if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers) break;
+        net::PropSwitchIntentPayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::prop_switch_sync::OnIntent(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::WoodchipperFeedIntent: {
+        if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers) break;
+        net::WoodchipperFeedIntentPayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::gasoline_sync::OnWoodchipperFeed(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::CargoLiftIntent: {
+        if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers) break;
+        if (msg.payloadLen != sizeof(net::CargoLiftIntentPayload)) break;
+        net::CargoLiftIntentPayload p{};
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::cargo_lift_sync::OnIntent(p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::GasolineIntent: {
+        if (session.role() != net::Role::Host || msg.senderPeerSlot < 1 || msg.senderPeerSlot >= net::kMaxPeers) break;
+        net::GasolineIntentPayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::gasoline_sync::OnIntent(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
         break;
     }
     case net::ReliableKind::RemoverRequest: {
@@ -731,11 +830,13 @@ bool HandleIntentEvent(net::Session& session,
                                            static_cast<uint8_t>(msg.senderPeerSlot));
         break;
     }
-    case net::ReliableKind::PileResyncRequest:  // STAGED -- ID reserved, no sender or handler yet; the
-                                                // host's receive edge refuses it until one is built
-        UE_LOGI("event_feed: STAGED ReliableKind=%u from slot=%d -- no handler yet",
-                static_cast<unsigned>(msg.kind), msg.senderPeerSlot);
+    case net::ReliableKind::PileResyncRequest: {
+        net::PileResyncRequestPayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::trash_pile_sync::OnResync(session, p, msg.senderPeerSlot);
         break;
+    }
     case net::ReliableKind::PropDropIntent: {   // CLIENT->HOST -- client placed a keyed world
                                                 // prop it had picked up; the HOST re-spawns it
                                                 // authoritatively by Key + broadcasts.

@@ -35,6 +35,9 @@ void Install(coop::net::Session* session);
 // thread. No-op on the host, or on empty pending.
 void Tick(coop::net::Session* session);
 
+// After net_pump has placed this client at the destination, including the return portal.
+void AfterClientPlacement();
+
 // Called from prop_lifecycle::DestroySeamBody right AFTER a CLIENT's own keyed-prop DESTROY broadcast, or after the
 // destroy of a granted take's replay (which broadcasts nothing; its commit follows on the Default lane), or after the
 // destroy of the local hand-view actor (also not broadcast; the drop that follows authors from it): park the key
@@ -71,6 +74,11 @@ void Reset();
 
 // World-swap cleanup (client): drop pending places and parked keys from the old world. Game thread.
 void OnWorldChange();
+
+// True if a live client birth currently in the pending drain queue carries `key`.
+// Used by quiescence_drain::ApplyPendingDestroys so a stale eid=0 deferred destroy cannot
+// kill a newly spawned client item before Tick drains it. Game thread only.
+bool HasPendingBirthWithKey(const std::wstring& key);
 
 namespace dev {   // called only from src/coop/dev/ (the census drill); read-only, inert unless called
 // The actor of the most recent place spawn the client's FinishSpawn hook enqueued while the census row is armed (the

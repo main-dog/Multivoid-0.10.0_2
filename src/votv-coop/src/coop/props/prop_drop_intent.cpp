@@ -7,16 +7,26 @@
 #include "coop/config/config_registry.h"
 #include "coop/dev/container_route_census.h"   // IsEnabled -- the dev read of the last place spawn is kept only while it runs
 #include "coop/dev/prop_birth_key_probe.h"   // the seam's key-timing and drain-exit instrumentation
+#include "coop/element/quiescence_drain.h"
 #include "coop/element/registry.h"          // EidForActor (drain: tracked/mirror exclusion)
 #include "coop/interactables/drive_rack_sync.h"
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
+#include "coop/net/net_clock.h"
+#include "coop/player/players_registry.h"
+#include "coop/session/net_pump.h"
+#include "coop/session/join_progress.h"
+#include "ue_wrap/actors/container_inventory.h"
+#include "ue_wrap/core/script_gate.h"
+#include "ue_wrap/core/trace.h"
+#include "ue_wrap/engine/engine_physics.h"
 #include "coop/player/hand_item.h"          // LocalHandActor (place detect: exclude the hand display)
 #include "coop/props/prop_echo_suppress.h"  // IsMirrorSpawn (exclude host-echo adopt spawns)
 #include "coop/props/join_membership_sweep.h"// RecordSelfAuthored (a player's own prop is never divergence)
 #include "coop/props/prop_lifecycle.h"      // IsPerPlayerPropClass / IsWireSuppressedPropClass (the host gate)
 #include "coop/props/prop_save_data.h"
 #include "coop/props/prop_spawn_authoring.h" // BirthIsPlayerAuthored (the spawn menu / the toolgun)
+#include "coop/props/prop_damage_gate.h"
 #include "coop/props/prop_drive_rules.h"    // kRestVelCmS: the floor under which a spawn is written no velocity
 #include "coop/props/prop_throw.h"          // ThrowSeqFor: the throw that launched a drained place
 #include "coop/props/prop_wire_parity.h"    // PhysFlagsOf, the one builder of a live prop's flags
@@ -52,6 +62,7 @@
 #include "ue_wrap/core/ufunction_hook.h"         // InstallPostHook (chains after host_spawn_watcher's)
 #include "ue_wrap/facts/function_row.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -98,6 +109,8 @@ struct PendingPlace {
     // unmarked birth here is. Read at the seam because that is the only moment the VM still holds
     // the calling frame.
     bool    playerSpawn = false;
+    bool    containerBreak = false;
+    bool    overflow = false;
 };
 std::vector<PendingPlace> g_pending;         // GT-only
 ue_wrap::CachedObjRef g_lastPlace;           // GT-only; the most recent pending place spawn's actor (dev read only)
@@ -123,6 +136,141 @@ void UnparkKey(const std::wstring& key) {
     for (auto it = g_parkFifo.begin(); it != g_parkFifo.end(); ++it) {
         if (*it == key) { g_parkFifo.erase(it); break; }   // at most ONE copy by the invariant
     }
+}
+
+// updateEquipment may spill the local player's bag while the destination world is
+// still loading. At this point the pawn has not been placed at the exit, and the
+// load sweep would discard the loose items. Delay the *native* capacity check,
+// never a copy of the entries: it will use the actual equipment and bag at replay.
+namespace SG = ue_wrap::script_gate;
+namespace CI = ue_wrap::container_inventory;
+UE_FACT_FN(kOverflow, "prop_drop_intent", L"inventoryComponent_C", L"dropOverflowing", Declared);
+ue_wrap::CachedObjRef g_waitingBag;
+void* g_overflowFn = nullptr;
+uint64_t g_spillReadyAt = 0;
+uintptr_t g_spillBit = 0;
+bool BagReady(void* pawn) {
+    return coop::net_pump::IsInAnnouncedWorld(pawn) &&
+           coop::join_progress::CurrentPhase() == coop::join_progress::Phase::Idle &&
+           !coop::area_travel_sync::ClientTravelInFlight();
+}
+
+SG::Verdict OnOverflow(const SG::Call& call) {
+    auto* s = LoadSession();
+    if (!s || s->role() != coop::net::Role::Client || !s->connected() ||
+        !R::NameEquals(R::NameOf(R::ClassOf(call.object)), L"inventoryComponent_player_C"))
+        return SG::Verdict::Run;
+    void* pawn = R::OuterOf(call.object);
+    if (!pawn || pawn != coop::players::Registry::Get().Local()) return SG::Verdict::Run;
+    float used = 0, limit = 0;
+    if (!CI::CurrentVolume(call.object, used) || !CI::MaxVolume(call.object, limit) || used <= limit)
+        return SG::Verdict::Run;
+    if (!BagReady(pawn) || g_waitingBag.Is(call.object)) {
+        if (!g_waitingBag.Is(call.object)) g_spillReadyAt = 0;
+        g_waitingBag.Set(call.object);
+        UE_LOGI("[PROP-DROP] deferred inventory overflow until placement (%.1f / %.1f)", used, limit);
+        return SG::Verdict::Cancel;
+    }
+    g_overflowFn = call.function;
+    SG::MarkScope(call, g_spillBit);
+    return SG::Verdict::Run;
+}
+
+// dropOverflowing spawns at random points inside the pawn. After a portal
+// teleport its capsule may still intersect the terrain. Move just these births
+// before the first physics step and before either peer samples their pose.
+void PlaceOverflow(void* pawn, size_t first) {
+    ue_wrap::FVector at{};
+    if (!E::TryGetActorLocation(pawn, at)) return;
+    // A single good normal may be the lip of a hole. Rank points by the
+    // largest height change across four nearby samples, preferring level ground.
+    struct Spot { ue_wrap::FVector floor; float relief; };
+    std::vector<Spot> spots;
+    auto ground = [pawn, at](float x, float y, ue_wrap::trace::Hit& hit) {
+        // Start inside the clear height of the capsule. A ray starting
+        // inside the cave roof reports a hit at its origin, normal straight up.
+        for (float offset : {0.f, -45.f, -75.f}) {
+            const float z = at.Z + offset;
+            if (!ue_wrap::trace::LineHitStatDyn(pawn, {x, y, z}, {x, y, at.Z - 300.f}, &hit)
+                || !hit.blocked) return false;
+            if (hit.point.Z < z - 1.f) return hit.normal.Z >= .78f;
+        }
+        return false;
+    };
+    // Stay within pickup range. Probe at the scale of a small loose
+    // item, not the diameter of a player capsule.
+    for (int ring = 0; ring < 5; ++ring) {
+        const float radius = 60.f + ring * 30.f;
+        const int samples = 24;
+        for (int k = 0; k < samples; ++k) {
+            const float angle = (k + .5f * ring) * 6.2831853f / samples;
+            const float x = at.X + std::cos(angle) * radius, y = at.Y + std::sin(angle) * radius;
+            ue_wrap::trace::Hit floor{};
+            if (!ground(x, y, floor)) continue;
+            float relief = 0;
+            for (int j = 0; j < 4; ++j) {
+                ue_wrap::trace::Hit edge{};
+                if (!ground(x + (j == 0 ? 13.f : j == 1 ? -13.f : 0.f),
+                            y + (j == 2 ? 13.f : j == 3 ? -13.f : 0.f), edge)) {
+                    relief = 1000.f;
+                    break;
+                }
+                relief = (std::max)(relief, std::fabs(edge.point.Z - floor.point.Z));
+            }
+            if (relief <= 13.f) spots.push_back({floor.point, relief});
+        }
+    }
+    UE_LOGI("[PROP-DROP] overflow candidates=%zu births=%zu at (%.1f,%.1f,%.1f)",
+            spots.size(), g_pending.size() - first, at.X, at.Y, at.Z);
+    std::sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.relief < b.relief; });
+    for (size_t i = first; i < g_pending.size() && !spots.empty(); ++i) {
+        const auto row = g_pending[i];
+        if (!row.overflow || !R::IsLiveByIndex(row.actor, row.idx)) continue;
+        ue_wrap::FVector pos{}, center{}, ext{};
+        if (!E::TryGetActorLocation(row.actor, pos) || !E::GetActorBounds(row.actor, true, center, ext)) continue;
+        for (auto it = spots.begin(); it != spots.end(); ++it) {
+            ue_wrap::trace::Hit wall{};
+            const auto& floor = it->floor;
+            const ue_wrap::FVector dest{floor.X, floor.Y, floor.Z + ext.Z + 1.f};
+            if (!ue_wrap::trace::LineHitStatDyn(pawn, at, dest, &wall) || wall.blocked) continue;
+            if (!E::SetActorLocation(row.actor, {dest.X + pos.X - center.X, dest.Y + pos.Y - center.Y,
+                                                 dest.Z + pos.Z - center.Z})) continue;
+            // Use the same resting state as a loaded loose prop. The host
+            // receives kSleep with the birth. A normal grab wakes it again.
+            // Oversized objects still need physics to settle on the ground.
+            namespace pf = coop::net::propspawn_flags;
+            if (ext.X <= 30.f && ext.Y <= 30.f)
+                coop::prop_wire_parity::ConvergeFrozenSleep(row.actor,
+                    coop::prop_wire_parity::PhysFlagsOf(row.actor) | pf::kLiveState | pf::kSleep);
+            UE_LOGI("[PROP-DROP] placed overflow above floor at (%.1f,%.1f,%.1f), relief=%.1f sleep=%d",
+                    dest.X, dest.Y, dest.Z, it->relief, ue_wrap::prop::IsSleeping(row.actor));
+            spots.erase(std::remove_if(spots.begin(), spots.end(), [dest](const Spot& spot) {
+                const float dx = spot.floor.X - dest.X, dy = spot.floor.Y - dest.Y;
+                return dx*dx + dy*dy < 60.f*60.f;
+            }), spots.end());
+            break;
+        }
+    }
+}
+
+void DrainOverflow() {
+    void* inv = g_waitingBag.Get();
+    if (!inv) { g_waitingBag.Reset(); return; }
+    void* pawn = R::OuterOf(inv);
+    if (!pawn || pawn != coop::players::Registry::Get().Local() || !BagReady(pawn)) return;
+    // Allow the newly teleported pawn to land before tracing the floor.
+    const auto now = coop::net::NowMs();
+    if (!g_spillReadyAt) g_spillReadyAt = now + 600;
+    if (now < g_spillReadyAt) return;
+    g_spillReadyAt = 0;
+    g_waitingBag.Reset();
+    void* fn = R::FindDispatchFunctionCached(R::ClassOf(inv), L"dropOverflowing");
+    ue_wrap::ParamFrame frame(fn);
+    const size_t first = g_pending.size();
+    const bool ok = fn && frame.valid() && ue_wrap::Call(inv, frame);
+    if (ok) PlaceOverflow(pawn, first);
+    if (ok) UE_LOGI("[PROP-DROP] replayed inventory overflow after placement");
+    else UE_LOGW("[PROP-DROP] inventory overflow replay failed, items retained");
 }
 
 // Fill a fixed-size wire short string (the key and class-name fields share the shape).
@@ -157,7 +305,9 @@ void OnClientFinishSpawn(void* /*context*/, void* /*srcObj*/, void* result) {
     // Was a player's own spawn verb on the stack? Asked FIRST, because it is the one question only
     // this instant can answer -- the VM's calling frame is gone by the drain -- and because it is
     // what exempts a birth from the load gates below.
-    const bool playerAuthored = coop::prop_spawn_authoring::BirthIsPlayerAuthored();
+    const bool spill = g_overflowFn && ue_wrap::ufunction_hook::CurrentCallerFrame().function == g_overflowFn &&
+                       (SG::ScopeBits(g_overflowFn) & g_spillBit);
+    const bool playerAuthored = spill || coop::prop_spawn_authoring::BirthIsPlayerAuthored();
     // The end condition: quiet during the load episode and the reconcile window's load-kind
     // segments (the join and reload bracket, whose spawn churn flooded this path; the mirror mark
     // below already scopes our own applies out). A mid-session bracket does not suppress: a
@@ -198,7 +348,7 @@ void OnClientFinishSpawn(void* /*context*/, void* /*srcObj*/, void* result) {
     // authoritative one, the host spawn watcher's proven shape). The hand-axis test also covers
     // remote display mirrors.
     if (coop::hand_item::IsHandAxisActor(actor)) return;
-    if (g_pending.size() >= kMaxPending) {
+    if (!spill && g_pending.size() >= kMaxPending) {
         UE_LOGW("[PROP-DROP] client pending-place cap %zu hit -- dropping %p", kMaxPending, actor);
         coop::dev::prop_birth_key_probe::NotePendingCapHit(actor);
         return;
@@ -207,6 +357,7 @@ void OnClientFinishSpawn(void* /*context*/, void* /*srcObj*/, void* result) {
     // drops inside its dropItems body, so the latch is live exactly here. Marks the entry as an
     // extraction birth, admitted at drain.
     const bool fromContainerExtract = coop::props::container_writer_watch::ExtractInFlight();
+    const bool fromContainerBreak = coop::props::prop_damage_gate::ContainerBreakInFlight();
     if (coop::dev::prop_birth_key_probe::IsEnabled()) {
         // The seam reading the probe exists for: is the Key there before any drain tick waits?
         coop::dev::prop_birth_key_probe::NoteEnqueue(
@@ -215,9 +366,17 @@ void OnClientFinishSpawn(void* /*context*/, void* /*srcObj*/, void* result) {
     }
     if (coop::dev::container_route_census::IsEnabled()) g_lastPlace.Set(actor);   // the census drill's read, armed by its row only
     g_pending.push_back(PendingPlace{actor, R::InternalIndexOf(actor), 0, fromContainerExtract,
-                                     playerAuthored});
+                                     playerAuthored, fromContainerBreak, spill});
+    if (fromContainerExtract || fromContainerBreak || playerAuthored) {
+        const std::wstring earlyKey = ue_wrap::prop::GetInteractableKeyString(actor);
+        if (!earlyKey.empty() && earlyKey != L"None")
+            coop::element::quiescence_drain::RetirePendingDestroyForKey(earlyKey);
+    }
     if (fromContainerExtract)
         UE_LOGI("[PROP-DROP] CLIENT enqueued container-EXTRACT birth actor=%p (admitted at drain)", actor);
+    if (fromContainerBreak)
+        UE_LOGI("[PROP-DROP] CLIENT enqueued container-BREAK spill actor=%p cls='%ls' (admitted at drain)",
+                actor, R::ClassNameOf(actor).c_str());
     if (playerAuthored) {
         // The mid-join answer (principle 8), and it is owed HERE rather than at the drain. The
         // divergence sweep dooms every live, unclaimed, in-universe keyed Aprop_C the host's
@@ -229,8 +388,8 @@ void OnClientFinishSpawn(void* /*context*/, void* /*srcObj*/, void* result) {
         // adopting the host's world.
         coop::join_membership_sweep::RecordSelfAuthored(actor);
         UE_LOGI("[PROP-DROP] CLIENT enqueued PLAYER-AUTHORED birth actor=%p cls='%ls' "
-                "(spawn menu or toolgun; admitted at drain, spared by the join sweep)",
-                actor, R::ClassNameOf(actor).c_str());
+                "(%s; admitted at drain, spared by the join sweep)",
+                actor, R::ClassNameOf(actor).c_str(), spill ? "inventory overflow" : "spawn menu or toolgun");
     }
 }
 
@@ -393,11 +552,19 @@ void Install(coop::net::Session* session) {
         }
     }
     if (ue_wrap::ufunction_hook::InstallPostHook(g_finishSpawnFn, &OnClientFinishSpawn)) {
+        g_spillBit = SG::ScopeBitFor(&g_spillBit);
+        if (!g_spillBit || !SG::WatchName(kOverflow, 0x50564F4C, &OnOverflow, nullptr))
+            UE_LOGE("prop_drop_intent: player inventory overflow watch unavailable");
         UE_LOGI("prop_drop_intent: FinishSpawningActor post-hook installed (client place -> host DROP INTENT)");
     } else {
         UE_LOGW("prop_drop_intent: FinishSpawningActor post-hook FAILED (hook table full?) -- client place-detect off");
     }
     g_installed = true;
+}
+
+void AfterClientPlacement() {
+    UE_ASSERT_GAME_THREAD("prop_drop_intent::AfterClientPlacement");
+    if (g_waitingBag.Raw()) DrainOverflow();
 }
 
 void Tick(coop::net::Session* session) {
@@ -495,10 +662,11 @@ void Tick(coop::net::Session* session) {
         // NOT a freshBirth: that kind means a device put an item in a hand and sleeps the host's
         // copy, while a menu prop is dropped in the world at the player's aim and must fall on the
         // host exactly as it falls here -- the transform block below sends its real physics state.
-        if (!parked && !freshBirth && !e.containerExtract && !e.playerSpawn && !isNotebookSheet) {
+        if (!parked && !freshBirth && !e.containerExtract && !e.containerBreak && !e.playerSpawn && !isNotebookSheet) {
             probe::NoteDrainExit(e.actor, "not-a-place-nor-whitelisted-birth", e.tries, key);
             continue;
         }
+        coop::element::quiescence_drain::RetirePendingDestroyForKey(key);
         // No position to place it by: a failed read is a dispatch that faulted, which a later tick
         // repeats, so the entry goes. Both reads come before the birth notes below.
         ue_wrap::FVector loc{};
@@ -582,12 +750,14 @@ void Tick(coop::net::Session* session) {
         probe::NoteDrainExit(e.actor,
                              freshBirth     ? "authored-fresh-birth"
                              : e.playerSpawn ? "authored-player-spawn"
+                             : e.containerBreak ? "authored-container-break"
                              : isNotebookSheet ? "authored-notebook-sheet"
                                              : "authored-drop-intent",
                              e.tries, key);
         UE_LOGI("[PROP-DROP] CLIENT authored %s key='%ls' cls='%ls' name='%ls' loc=(%.1f,%.1f,%.1f) drain |v|=%.1f cm/s throw seq %u%s",
                 freshBirth     ? "FRESH-BIRTH intent"
                 : e.playerSpawn ? "PLAYER-SPAWN intent"
+                : e.containerBreak ? "CONTAINER-BREAK spill intent"
                 : isNotebookSheet ? "NOTEBOOK-SHEET intent"
                                 : "drop intent",
                 key.c_str(), cls.c_str(),
@@ -695,6 +865,9 @@ void OnReelEjectIntent(coop::net::Session& session, const coop::net::PropDropInt
 
 void Reset() {
     UE_ASSERT_GAME_THREAD("prop_drop_intent::Reset");
+    g_waitingBag.Reset();
+    g_spillReadyAt = 0;
+    g_overflowFn = nullptr;
     // The drain's session gate normally empties this first; anything still here reached teardown
     // unresolved, and the tally says so rather than losing it.
     for (const PendingPlace& e : g_pending)
@@ -717,6 +890,16 @@ void OnWorldChange() {
     if (dropped > 0 || parked > 0)
         UE_LOGI("prop_drop_intent: world-change cleared %zu pending place(s) and %zu parked key(s)",
                 dropped, parked);
+}
+
+bool HasPendingBirthWithKey(const std::wstring& key) {
+    UE_ASSERT_GAME_THREAD("prop_drop_intent::HasPendingBirthWithKey");
+    if (g_pending.empty() || key.empty() || key == L"None") return false;
+    for (const PendingPlace& e : g_pending) {
+        if (!e.actor || !R::IsLiveByIndex(e.actor, e.idx)) continue;
+        if (ue_wrap::prop::GetInteractableKeyString(e.actor) == key) return true;
+    }
+    return false;
 }
 
 namespace dev {

@@ -1,5 +1,6 @@
 // coop/interactables/desk_sim_sync.cpp -- see coop/interactables/desk_sim_sync.h.
 
+#include "coop/interactables/desk_input_sync.h"
 #include "coop/interactables/desk_sim_sync.h"
 
 #include "coop/net/blob_chunks.h"  // Fnv64
@@ -389,7 +390,15 @@ void Tick() {
     g_interp.Advance(nowMs);
     // The write is not the whole apply: these fields are painted by the desk's own tick, but a crossing's and
     // canDL's painters run from the host's edges (Paint).
-    CD::WriteSimOutputs(ToOutputs(g_interp.cur));
+    CD::SimOutputs simOut = ToOutputs(g_interp.cur);
+    if (coop::desk_input_sync::LocalDialTurning(true) || coop::desk_input_sync::LocalDialTurning(false)) {
+        CD::SimOutputs localOut{};
+        if (CD::ReadSimOutputs(localOut)) {
+            if (coop::desk_input_sync::LocalDialTurning(true)) simOut.frOffset = localOut.frOffset;
+            if (coop::desk_input_sync::LocalDialTurning(false)) simOut.poOffset = localOut.poOffset;
+        }
+    }
+    CD::WriteSimOutputs(simOut);
     if (desk && edges) Paint(desk, edges, snap);
     if (desk && g_formedCrossed) {
         g_formedCrossed = false;

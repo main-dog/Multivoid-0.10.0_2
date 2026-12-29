@@ -17,6 +17,8 @@
 #include "ue_wrap/engine/world_identity.h"
 
 #include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace ue_wrap::serverbox {
@@ -132,6 +134,61 @@ size_t ReadServers(std::vector<void*>& out) {
 std::wstring ReadName(void* box) {
     if (!box || !g_resolved) return std::wstring();
     return ReadFStringAt(box, g_offName);
+}
+
+std::string DeviceKey(void* box) {
+    if (!box || !R::IsLive(box)) return {};
+    const std::wstring cls = R::ClassNameOf(box);
+    if (cls == L"laptop_C" || cls == L"prop_portablePc_C") return "laptop";
+    std::wstring nm;
+    if (g_offName >= 0) nm = ReadFStringAt(box, g_offName);
+    if (!nm.empty() && nm != L"None") {
+        std::string out;
+        out.reserve(nm.size());
+        for (wchar_t ch : nm)
+            out.push_back((ch >= 0x20 && ch < 0x7F) ? static_cast<char>(ch) : '_');
+        return out;
+    }
+    ue_wrap::FVector loc{};
+    if (ue_wrap::engine::TryGetActorLocation(box, loc)) {
+        char buf[64]{};
+        std::snprintf(buf, sizeof(buf), "sb_%ld_%ld_%ld",
+                      std::lround(loc.X / 10.0), std::lround(loc.Y / 10.0),
+                      std::lround(loc.Z / 10.0));
+        return buf;
+    }
+    return {};
+}
+
+void* FindByDeviceKey(const std::string& key) {
+    if (key.empty()) return nullptr;
+    std::vector<void*> servers;
+    ReadServers(servers);
+    for (void* b : servers) {
+        if (b && R::IsLive(b) && DeviceKey(b) == key) return b;
+    }
+    return nullptr;
+}
+
+uint64_t DeviceKeyHash(void* box) {
+    const std::string k = DeviceKey(box);
+    if (k.empty()) return 0;
+    uint64_t h = 14695981039346656037ull;
+    for (unsigned char ch : k) {
+        h ^= ch;
+        h *= 1099511628211ull;
+    }
+    return h ? h : 1;
+}
+
+void* FindByDeviceKeyHash(uint64_t hash) {
+    if (hash == 0) return nullptr;
+    std::vector<void*> servers;
+    ReadServers(servers);
+    for (void* b : servers) {
+        if (b && R::IsLive(b) && DeviceKeyHash(b) == hash) return b;
+    }
+    return nullptr;
 }
 
 bool CallProcessFloppy(void* box, void* discActor) {

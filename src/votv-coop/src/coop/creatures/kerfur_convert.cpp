@@ -13,11 +13,12 @@
 #include "coop/element/registry.h"
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
+#include "ue_wrap/core/cached_obj_ref.h"
 #include "ue_wrap/core/call.h"
 #include "ue_wrap/core/fname_utils.h"
 #include "ue_wrap/core/game_thread.h"
 #include "ue_wrap/core/log.h"
-#include "ue_wrap/core/object_index.h"
+#include "ue_wrap/core/object_family.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/reflection_props.h"
 #include "ue_wrap/core/script_gate.h"
@@ -78,14 +79,23 @@ struct InlineTurnOn {
     const wchar_t* prop;
     const wchar_t* npc;
     bool hsv;           // the colour's: the Omega's hsv, painted by its SetStyle
-    void* propClass;
-    void* npcClass;
+    ue_wrap::CachedObjRef propClass;
+    ue_wrap::CachedObjRef npcClass;
 };
 InlineTurnOn g_inline[] = {
-    {L"prop_kerfurOmega_col_gamer_C", L"kerfurOmega_col_gamer_C", false, nullptr, nullptr},
-    {L"prop_kerfurOmega_col_C", L"kerfurOmega_col_C", true, nullptr, nullptr},
+    {L"prop_kerfurOmega_col_gamer_C", L"kerfurOmega_col_gamer_C", false, {}, {}},
+    {L"prop_kerfurOmega_col_C", L"kerfurOmega_col_C", true, {}, {}},
 };
-void* g_gamerNpcClass = nullptr;   // the gamer Omega, whose copies PaintGamerCopies paints
+void ResolveInlineClasses() {
+    for (InlineTurnOn& k : g_inline) {
+        if (!k.propClass.Alive()) {
+            if (void* c = ue_wrap::object_index::ClassByName(k.prop)) k.propClass.Set(c);
+        }
+        if (!k.npcClass.Alive()) {
+            if (void* c = ue_wrap::object_index::ClassByName(k.npc)) k.npcClass.Set(c);
+        }
+    }
+}
 constexpr int kWatchTurnOn  = 0x4B430002;
 
 // ---- the verb, on a client: refused, and asked of the host ----------------------------------
@@ -143,17 +153,22 @@ std::vector<OpenVerb> g_open;
 
 // The inline turn-on `actor` is the prop of, or null.
 const InlineTurnOn* InlineOf(void* actor) {
+    ResolveInlineClasses();
     void* const cls = actor ? R::ClassOf(actor) : nullptr;
-    for (const InlineTurnOn& k : g_inline)
-        if (cls && k.propClass && k.npcClass && cls == k.propClass) return &k;
+    for (const InlineTurnOn& k : g_inline) {
+        void* pc = k.propClass.Get();
+        void* nc = k.npcClass.Get();
+        if (cls && pc && nc && cls == pc) return &k;
+    }
     return nullptr;
 }
 
 // The prop's spawnKerfur set to its Omega, which spawnKerfuro spawns. False when it cannot be.
 bool PointInlineSpawn(void* prop, const InlineTurnOn& k) {
-    const int32_t off = R::FindPropertyOffset(R::ClassOf(prop), L"spawnKerfur");
+    void* nc = k.npcClass.Get();
+    const int32_t off = nc ? R::FindPropertyOffset(R::ClassOf(prop), L"spawnKerfur") : -1;
     if (off < 0) return false;
-    *reinterpret_cast<void**>(static_cast<char*>(prop) + off) = k.npcClass;
+    *reinterpret_cast<void**>(static_cast<char*>(prop) + off) = nc;
     return true;
 }
 
@@ -170,13 +185,16 @@ InlineCarry g_carry;
 std::vector<void*> NpcsOf(void* cls) {
     std::vector<void*> out;
     if (cls)
-        ue_wrap::object_index::ForEachInstance(cls, [](void* ctx, void* obj, int32_t) {
+        ue_wrap::object_index::ForEachInstanceIncludingDerived(cls, [](void* ctx, void* obj, int32_t) {
             if (obj && R::IsLive(obj) && !R::NameStartsWith(R::NameOf(obj), L"Default__"))
                 static_cast<std::vector<void*>*>(ctx)->push_back(obj);
         }, &out);
     return out;
 }
-std::vector<void*> GamerNpcs() { return NpcsOf(g_gamerNpcClass); }
+std::vector<void*> GamerNpcs() {
+    ResolveInlineClasses();
+    return NpcsOf(g_inline[0].npcClass.Get());
+}
 
 template <class T>
 T Field(void* obj, const wchar_t* name, T dflt) {
@@ -239,7 +257,7 @@ void OnVerbPost(const sg::Call& c) {
         g_open.erase(it);
         void* const fresh = coop::kerfur_convert_host::ConvergeAtReturn(o.object, o.idx, o.eid, o.toProp, o.requestSlot);
         const bool carried = !o.toProp && g_carry.prop == o.object && g_carry.kind;
-        if (carried && fresh && R::ClassOf(fresh) == g_carry.kind->npcClass) {   // the prop body's writes on its Omega
+        if (carried && fresh && R::ClassOf(fresh) == g_carry.kind->npcClass.Get()) {   // the prop body's writes on its Omega
             SetField<int32_t>(fresh, L"Type", g_carry.type);
             SetField<uint8_t>(fresh, L"sentient", g_carry.sentient);
             if (g_carry.kind->hsv) {
@@ -313,17 +331,10 @@ void Install(coop::net::Session* session) {
     // pending names); a refused registration is a full table, logged by the gate.
     const bool off = sg::WatchName(kRowDropKerfurProp, kWatchTurnOff, &OnVerbPre, &OnVerbPost);
     const bool on  = sg::WatchName(kRowSpawnKerfuro, kWatchTurnOn, &OnVerbPre, &OnVerbPost);
-    bool anyInline = false;
-    for (InlineTurnOn& k : g_inline) {
-        k.propClass = ue_wrap::object_index::ClassByName(k.prop);
-        k.npcClass = ue_wrap::object_index::ClassByName(k.npc);
-        if (!k.propClass || !k.npcClass)
-            UE_LOGW("kerfur_convert: %ls's turn-on is not watched (prop %p, Omega %p) -- it converts on its own machine "
-                    "alone", k.prop, k.propClass, k.npcClass);
-        anyInline = anyInline || (k.propClass && k.npcClass);
-    }
-    g_gamerNpcClass = g_inline[0].npcClass;
-    if (anyInline && !sg::WatchName(kRowActionOptionIndex, kWatchGamerUse, &OnGamerUsePre, nullptr))
+    // B11.4 / Фаза 6.3 (#185): always register actionOptionIndex watch unconditionally so a
+    // Gamer/Colored Kerfur crafted AFTER session start is caught lazily via ResolveInlineClasses().
+    ResolveInlineClasses();
+    if (!sg::WatchName(kRowActionOptionIndex, kWatchGamerUse, &OnGamerUsePre, nullptr))
         UE_LOGW("kerfur_convert: the gate took no watch on actionOptionIndex -- the inline turn-ons convert on their own "
                 "machine alone");
     if (!off || !on) {
@@ -380,7 +391,9 @@ constexpr auto kGamerPaintGap = std::chrono::microseconds(33333);
 
 void PaintGamerCopies() {
     auto* s = LoadSession();
-    if (!s || !s->running() || s->role() == coop::net::Role::Host || !g_gamerNpcClass) return;
+    if (!s || !s->running() || s->role() == coop::net::Role::Host) return;
+    ResolveInlineClasses();
+    if (!g_inline[0].npcClass.Get()) return;
     const auto now = std::chrono::steady_clock::now();
     if (now < g_gamerPaintAt) return;
     g_gamerPaintAt += kGamerPaintGap;   // on a schedule, so it averages 30 at any frame rate above that

@@ -214,6 +214,12 @@ CFG_FLAG(ui_netstats, "ui.netstats", "ui", false, nullptr,
     "Show the network statistics overlay.")
 CFG_FLAG(ui_chat_peer_actions, "ui.chat.peer_actions", "ui", true, nullptr,
     "Show peer action lines (joins, pickups, device use) in the chat feed.")
+CFG_FLAG(ui_chat_skin_changes, "ui.chat.skin_changes", "ui", true, nullptr,
+    L10N_MARK("Show skin change lines in the chat feed."))
+CFG_FLAG(browser_hide_incompatible, "browser.hide_incompatible", "ui", false, nullptr,
+    L10N_MARK("Hide servers with an incompatible game or mod version."))
+CFG_FLAG(browser_hide_locked, "browser.hide_locked", "ui", false, nullptr,
+    L10N_MARK("Hide password-locked servers."))
 CFG_STRING(ui_language, "ui.language", "ui", "auto", "VOTVCOOP_UI_LANGUAGE", false,
     "The language of the mod's own interface: auto follows the Windows display language, or name "
     "a locale such as zh_CN. A language without a catalogue shows English. Takes effect at the "
@@ -294,6 +300,11 @@ CFG_FLAG(net_hunger_shared, "net.hunger_shared", "net", false, "VOTVCOOP_NET_HUN
     "matching mountain of food. Stamina and sleep are unchanged. Off by default."))
 CFG_ROWFLAGS(net_hunger_shared, kRowServer | kRowReplicated | kRowLive | kRowNotify)
 CFG_LABEL(net_hunger_shared, L10N_MARK("Slower hunger in larger groups"))
+CFG_FLAG(net_sleep_all, "net.sleep_all", "net", false, "VOTVCOOP_NET_SLEEP_ALL",
+    L10N_MARK("When on, the world speeds up during sleep only when every connected player in the world is asleep. "
+    "Off by default (the host's sleep speeds up the world as in single player)."))
+CFG_ROWFLAGS(net_sleep_all, kRowServer | kRowReplicated | kRowLive | kRowNotify)
+CFG_LABEL(net_sleep_all, L10N_MARK("Speed up only when everyone sleeps"))
 CFG_FLAG(net_share_build, "net.share_build", "net", false, "VOTVCOOP_NET_SHARE_BUILD",
     "Host: offer this game's Multivoid build to a joiner whose own differs, and send it when the joiner asks. "
     "0 (default): a joiner on another build is refused as before.")
@@ -306,6 +317,10 @@ CFG_FLAG(net_tv_links_players, "net.tv_links_players", "net", false, "VOTVCOOP_N
     "the host's links and controls reach everyone."))
 CFG_ROWFLAGS(net_tv_links_players, kRowServer | kRowReplicated | kRowLive | kRowNotify)
 CFG_LABEL(net_tv_links_players, L10N_MARK("Let players put videos on TVs"))
+CFG_FLAG(net_chat_skin_changes, "net.chat.skin_changes", "net", true, nullptr,
+    L10N_MARK("Allow skin change notifications in chat."))
+CFG_ROWFLAGS(net_chat_skin_changes, kRowServer | kRowReplicated | kRowLive | kRowNotify)
+CFG_LABEL(net_chat_skin_changes, L10N_MARK("Skin change messages in chat"))
 CFG_INT(voice_jitter_threshold, "voice.jitter_threshold", "voice", 3, 0, 60, nullptr,
     "Jitter buffer: late-packet tolerance in frames before a reset.")
 CFG_INT(voice_prebuffer_frames, "voice.prebuffer_frames", "voice", 5, 0, 60, nullptr,

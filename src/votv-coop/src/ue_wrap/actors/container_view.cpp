@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 namespace ue_wrap::container_view {
 namespace {
@@ -102,6 +103,21 @@ bool HoldsCopy(void* item, const II::Item& taken, void* from) {
     return II::Read(static_cast<const uint8_t*>(item) + g.itemData, held) && SameItem(held, taken);
 }
 
+bool IsMountedWidget(void* widget) {
+    void* const fn = widget ? R::FindDispatchFunctionCached(R::ClassOf(widget), L"GetParent") : nullptr;
+    if (!fn) return true;   // defensive fallback: live bag-slot check still guards against stale indices
+    ParamFrame f(fn);
+    if (!f.valid() || !Call(widget, f)) return false;
+    void* const parent = f.Get<void*>(L"ReturnValue");
+    return parent != nullptr && R::IsLive(parent);
+}
+
+bool WidgetMatchesLiveBag(void* widget, const std::vector<II::Item>& bag, void* playerComp, WidgetEntry& out) {
+    return widget && R::IsLive(widget) && IsMountedWidget(widget) && ReadWidget(widget, out) &&
+           out.owner == playerComp && out.index >= 0 && static_cast<size_t>(out.index) < bag.size() &&
+           SameItem(bag[static_cast<size_t>(out.index)], out.item);
+}
+
 }  // namespace
 
 void* Screen() { return ResolvedScreen(); }
@@ -168,17 +184,25 @@ bool ReadWidget(void* widget, WidgetEntry& out) {
     return true;
 }
 
+bool IsLivePlayerWidget(void* widget, WidgetEntry& out) {
+    void* const playerComp = PlayerComponent();
+    if (!playerComp) return false;
+    std::vector<II::Item> bag;
+    if (!container_inventory::ReadContents(playerComp, bag, 4096)) return false;
+    return WidgetMatchesLiveBag(widget, bag, playerComp, out);
+}
+
 void* SourceOf(const II::Item& item) { return CopyOf(item, nullptr); }
 
 void* FindPlayerWidget(const II::Item& item) {
     if (II::IsEmpty(item)) return nullptr;
     void* const playerComp = PlayerComponent();
     if (!playerComp) return nullptr;
+    std::vector<II::Item> bag;
+    if (!container_inventory::ReadContents(playerComp, bag, 4096)) return nullptr;
     auto matchesBag = [&](void* w) -> bool {
-        if (!w || !R::IsLive(w) || !ResolveItemFields(w)) return false;
-        if (PointerAt(w, g.itemOwner) != playerComp) return false;
-        II::Item held;
-        return II::Read(static_cast<const uint8_t*>(w) + g.itemData, held) && SameItem(held, item);
+        WidgetEntry held;
+        return WidgetMatchesLiveBag(w, bag, playerComp, held) && SameItem(held.item, item);
     };
     if (void* const screen = ResolvedScreen()) {
         if (void* const dragged = PointerAt(screen, g.dragging); matchesBag(dragged)) return dragged;

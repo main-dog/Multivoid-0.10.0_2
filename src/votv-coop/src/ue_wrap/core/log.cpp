@@ -1,4 +1,5 @@
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/core/log_timestamp.h"
 
 #include "ue_wrap/core/paths.h"
 
@@ -58,6 +59,26 @@ wchar_t g_prevPath[MAX_PATH] = {};
 // last flush.
 constexpr ULONGLONG kFlushIntervalMs = 1000;
 ULONGLONG g_lastFlushMs = 0;
+std::atomic<bool> g_dirtySinceFlush{false};
+bool g_flusherStarted = false;
+
+DWORD WINAPI BackgroundFlusherProc(LPVOID) {
+    for (;;) {
+        ::Sleep(500);
+        if (!g_dirtySinceFlush.load(std::memory_order_acquire)) continue;
+        if (!g_file) continue;
+        ::EnterCriticalSection(&g_lock);
+        if (g_dirtySinceFlush.load(std::memory_order_relaxed) && g_file) {
+            const ULONGLONG now = ::GetTickCount64();
+            if (now - g_lastFlushMs >= kFlushIntervalMs) {
+                std::fflush(g_file);
+                g_lastFlushMs = now;
+                g_dirtySinceFlush.store(false, std::memory_order_release);
+            }
+        }
+        ::LeaveCriticalSection(&g_lock);
+    }
+}
 
 // The optional log sink, the in-game console; atomic, so setting it is lock-free against a
 // write.
@@ -136,6 +157,14 @@ void EnsureOpen() {
             std::fprintf(g_file, "==== Multivoid log ====\n");
             std::fprintf(g_file, "%s\n", kLogFormatLine);
             std::fprintf(g_file, "process %lu\n", static_cast<unsigned long>(::GetCurrentProcessId()));
+            if (!g_flusherStarted) {
+                g_flusherStarted = true;
+                HANDLE th = ::CreateThread(nullptr, 0, &BackgroundFlusherProc, nullptr, 0, nullptr);
+                if (th) {
+                    ::SetThreadPriority(th, THREAD_PRIORITY_BELOW_NORMAL);
+                    ::CloseHandle(th);
+                }
+            }
         }
         g_opened = true;
     }
@@ -160,6 +189,7 @@ void Flush() {
     // Keep the staleness stamp coherent: an explicit flush is a flush, so the next info line must
     // not immediately re-sync as if none had happened.
     g_lastFlushMs = ::GetTickCount64();
+    g_dirtySinceFlush.store(false, std::memory_order_release);
     ::LeaveCriticalSection(&g_lock);
 }
 
@@ -303,28 +333,27 @@ void Write(Level level, const char* fmt, ...) {
     }
     const char* const line = whole ? whole.get() : msg;
 
-    char ts[32] = {};
-    {
-        const std::time_t now = std::time(nullptr);
-        std::tm tm{};
-        localtime_s(&tm, &now);
-        std::strftime(ts, sizeof(ts), "%H:%M:%S", &tm);
-    }
+    char ts[40] = {};
+    FormatIsoLocalTimestamp(std::time(nullptr), ts, sizeof(ts));
 
     ::EnterCriticalSection(&g_lock);
     std::fprintf(g_file, "[%s] [%-5s] %s\n", ts, Tag(level), line);
     // Flush on warnings and errors only, keeping them visible at once; info lines ride the
     // runtime's buffer and land in bursts, since a per-line flush costs tens of synchronous disk
     // syncs per second during a burst, visibly tanking the frame rate. Info is flushed anyway once
-    // the interval has passed, so the buffer can never outlive the process by more than that.
+    // the interval has passed (or by the background flusher when quiet, RAW-289).
     if (level != Level::Info) {
         std::fflush(g_file);
         g_lastFlushMs = ::GetTickCount64();
+        g_dirtySinceFlush.store(false, std::memory_order_release);
     } else {
         const ULONGLONG now = ::GetTickCount64();
         if (now - g_lastFlushMs >= kFlushIntervalMs) {
             std::fflush(g_file);
             g_lastFlushMs = now;
+            g_dirtySinceFlush.store(false, std::memory_order_release);
+        } else {
+            g_dirtySinceFlush.store(true, std::memory_order_release);
         }
     }
     ::LeaveCriticalSection(&g_lock);

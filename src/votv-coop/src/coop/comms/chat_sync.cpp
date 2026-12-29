@@ -20,12 +20,14 @@
 #include "coop/permissions/permission_host.h"
 #include "coop/player/roster_ledger.h"
 #include "coop/session/player_handshake.h"
+#include "l10n/l10n.h"
 
 #include "ue_wrap/core/game_thread.h"
 #include "ue_wrap/core/log.h"
 
 #include <atomic>
 #include <cstring>
+#include <deque>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -78,6 +80,27 @@ bool g_seeded[coop::net::kMaxPeers] = {};
 // Deliberate divergence: Source logs nothing when CanPlayerTalk refuses (client.cpp:843-862); a host owner reading the
 // log should see a flood was refused.
 coop::net::RefusalTally g_refusals{"chat_sync"};
+
+// RAW-676: client-side hold queue so messages typed above the rate budget are queued with a
+// notice instead of silently dropped by the host's rate guard.
+constexpr size_t kMaxClientHeld = 4;
+constexpr uint64_t kHoldNoticeCooldownMs = 2000;
+coop::chat_rate::TalkBudget g_clientBudget{};
+std::deque<std::string>     g_clientHeld;
+uint64_t                    g_lastHoldNoticeMs = 0;
+
+void PushHoldNotice(uint64_t now, const char* msg) {
+    if (now - g_lastHoldNoticeMs < kHoldNoticeCooldownMs) return;
+    g_lastHoldNoticeMs = now;
+    coop::chat_feed::Push(std::string(msg), coop::chat_feed::Keep::Transient);
+}
+
+bool SendClientIntentNow(coop::net::Session* s, const std::string& text) {
+    coop::net::ChatMessagePayload p{};
+    p.len = static_cast<uint8_t>(text.size());
+    std::memcpy(p.text, text.data(), text.size());
+    return s->SendReliable(coop::net::ReliableKind::ChatMessage, &p, sizeof(p));
+}
 
 void Refuse(int slot, const char* why) {
     g_refusals.Note(static_cast<uint8_t>(slot), why, coop::net::RefusalTally::Clock::now());
@@ -319,10 +342,21 @@ void QueueSend(const std::string& utf8Text) {
         // A client sends an intent and waits for the host's authored row. No local echo: the row it
         // will receive is the one with a position in the order, and a second copy now would need
         // reconciling later.
-        coop::net::ChatMessagePayload p{};
-        p.len = static_cast<uint8_t>(text.size());
-        std::memcpy(p.text, text.data(), text.size());
-        if (s->SendReliable(coop::net::ReliableKind::ChatMessage, &p, sizeof(p)))
+        const uint64_t now = coop::net::NowMs();
+        if (!g_clientHeld.empty() || !coop::chat_rate::Allows(g_clientBudget, now)) {
+            if (g_clientHeld.size() < kMaxClientHeld) {
+                g_clientHeld.push_back(text);
+                UE_LOGI("chat: queued intent (%zu byte(s), held=%zu) -- above rate budget",
+                        text.size(), g_clientHeld.size());
+                PushHoldNotice(now, l10n::T("Chat: message queued (sending too fast)."));
+            } else {
+                UE_LOGW("chat: hold queue full (%zu) -- asking player to wait", g_clientHeld.size());
+                PushHoldNotice(now, l10n::T("Chat: queue full, wait a moment before sending more."));
+            }
+            return;
+        }
+        coop::chat_rate::Attempt(g_clientBudget, now);
+        if (SendClientIntentNow(s, text))
             UE_LOGI("chat: sent intent, %u byte(s) -- awaiting the host's authored row",
                     static_cast<unsigned>(text.size()));
         else
@@ -383,6 +417,18 @@ void OnReliable(const uint8_t* bytes, size_t len, int senderSlot) {
 
 void Tick() {
     g_refusals.Flush(coop::net::RefusalTally::Clock::now());
+    if (g_clientHeld.empty()) return;
+    auto* s = g_session.load(std::memory_order_acquire);
+    if (!s || !s->running() || !s->connected() || s->role() == coop::net::Role::Host) return;
+    const uint64_t now = coop::net::NowMs();
+    if (!coop::chat_rate::Allows(g_clientBudget, now)) return;
+    const std::string text = std::move(g_clientHeld.front());
+    g_clientHeld.pop_front();
+    coop::chat_rate::Attempt(g_clientBudget, now);
+    if (SendClientIntentNow(s, text))
+        UE_LOGI("chat: sent held intent (%zu byte(s), remaining=%zu)", text.size(), g_clientHeld.size());
+    else
+        UE_LOGW("chat: held intent send FAILED (%zu byte(s))", text.size());
 }
 
 void OnChatSpeaker(const coop::net::ChatSpeakerPayload& payload) {
@@ -525,6 +571,9 @@ void OnSlotDisconnected(int slot) {
 void Reset() {
     coop::chat_log::Reset();
     g_refusals.Clear();
+    g_clientHeld.clear();
+    g_clientBudget = {};
+    g_lastHoldNoticeMs = 0;
     for (bool& b : g_seeded) b = false;
     g_haveRange = false;
     g_rangeLo = g_rangeHi = 0;
@@ -533,6 +582,9 @@ void Reset() {
 }
 
 void OnDisconnect() {
+    g_clientHeld.clear();
+    g_clientBudget = {};
+    g_lastHoldNoticeMs = 0;
     g_session.store(nullptr, std::memory_order_release);
 }
 

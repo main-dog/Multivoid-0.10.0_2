@@ -12,20 +12,29 @@
 
 #include "coop/world/vending_sync.h"
 
+#include "coop/element/intent_authority.h"
 #include "coop/element/registry.h"
+#include "coop/net/intent_bucket.h"
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
 #include "coop/net/wire_key_util.h"
+#include "coop/player/hand_item.h"
 #include "coop/player/players_registry.h"
+#include "coop/player/remote_player.h"
+#include "coop/player/roster_ledger.h"
 #include "coop/props/prop_element_tracker.h"
 #include "coop/props/remote_prop.h"
 #include "ue_wrap/actors/prop.h"
 #include "ue_wrap/core/call.h"
+#include "ue_wrap/core/fname_utils.h"
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/core/object_family.h"
 #include "ue_wrap/core/object_index.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/reflection_props.h"
 #include "ue_wrap/core/script_gate.h"
+#include "ue_wrap/devices/miner.h"
+#include "ue_wrap/engine/engine.h"
 #include "ue_wrap/engine/world_identity.h"
 #include "ue_wrap/facts/function_row.h"
 
@@ -51,11 +60,23 @@ UE_FACT_FN(kRowCoin, "vending_sync", L"prop_vending_C", L"playerUsedOn", Declare
 UE_FACT_FN(kRowBeginRestock, "vending_sync", L"prop_vending_C", L"beginRestock", Declared);
 UE_FACT_FN(kRowCheckStock, "vending_sync", L"prop_vending_C", L"checkStock", Declared);
 UE_FACT_FN(kRowTimerCheckStock, "vending_sync", L"prop_vending_C", L"timerCheckStock", Declared);
+UE_FACT_FN(kRowVendGetMoney, "vending_sync", L"prop_vending_C", L"getMoneyFromName", Declared);
 constexpr int kTagUse = 0x56444E31, kTagCoin = 0x56444E32, kTagRestock = 0x56444E33;
 constexpr long long kPollMs = 1000;
+constexpr float kVendReachUU = 400.0f;
 constexpr uint8_t kNoSlot = 0xFF;
 constexpr uint8_t kActionBuy = 4, kActionChange = 7;
 constexpr int kMaxSlots = 32;
+constexpr coop::net::IntentBudget kCoinBudget{6.0f, 6.0f};
+coop::roster_ledger::PerSlotState<uint32_t> g_lastVendHoldSeq;
+coop::roster_ledger::PerSlotState<coop::net::IntentBucket> g_coinRate;
+ue_wrap::facts::Resolved g_getMoneyFn;
+uint16_t g_handCoinSeq = 0;
+
+uint64_t NowMsVend() {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count());
+}
 
 std::atomic<coop::net::Session*> g_session{nullptr};
 bool g_watchAsked = false;
@@ -123,11 +144,14 @@ void LiveMachines(std::vector<void*>& out) {
     void* world = ue_wrap::world_identity::CurrentWorld();
     if (!cls || !world) return;
     std::vector<void*> found;
-    ue_wrap::object_index::ForEachInstance(cls, [](void* ctx, void* obj, int32_t) {
+    ue_wrap::object_index::ForEachInstanceIncludingDerived(cls, [](void* ctx, void* obj, int32_t) {
         if (obj) static_cast<std::vector<void*>*>(ctx)->push_back(obj);
     }, &found);
+    void* coffeeCls = ue_wrap::object_index::ClassByName(L"prop_coffeevending_C");
     for (void* obj : found)
-        if (R::IsLive(obj) && !R::NameStartsWith(R::NameOf(obj), L"Default__") && ue_wrap::world_identity::WorldOf(obj) == world &&
+        if (R::IsLive(obj) && !R::NameStartsWith(R::NameOf(obj), L"Default__") &&
+            ue_wrap::world_identity::WorldOf(obj) == world &&
+            (!coffeeCls || R::ClassOf(obj) != coffeeCls) &&
             !KeyOf(obj).empty())
             out.push_back(obj);
 }
@@ -328,27 +352,93 @@ sg::Verdict OnUsePre(const sg::Call& c) {
     return sg::Verdict::Cancel;
 }
 
-// A client's coin put in: the host's own coin (the same prop, by its element id) is put in on the host's machine.
+void BroadcastMachineNow(coop::net::Session* s, void* m) {
+    if (!s || !s->connected() || !m || !R::IsLive(m)) return;
+    const std::wstring key = KeyOf(m);
+    if (key.empty()) return;
+    const uint32_t hash = Hash(key);
+    HostState now{m, IntsOf(m, L"retarget_amounts"), IntsOf(m, L"retarget_prices"), NamesOf(m, L"retarget_items"),
+                  IntOf(m, L"balance"), BoolOf(m, L"isempty"), false};
+    now.said = SendMachine(s, hash, now);
+    g_host.insert_or_assign(hash, std::move(now));
+}
+
+bool GetCoinValue(void* machine, const std::wstring& coinName, int32_t& outValue) {
+    outValue = 0;
+    if (!machine || !R::IsLive(machine) || coinName.empty()) return false;
+    void* fn = g_getMoneyFn ? g_getMoneyFn.Fn() : R::FindDispatchFunctionCached(R::ClassOf(machine), L"getMoneyFromName");
+    if (!fn) return false;
+    const R::FName fname = ue_wrap::fname_utils::StringToFName(coinName);
+    ue_wrap::ParamFrame f(fn);
+    if (!f.valid() || !f.Set<R::FName>(L"name", fname)) return false;
+    if (!ue_wrap::Call(machine, f)) return false;
+    const bool valid = f.Get<bool>(L"return");
+    const int32_t val = f.Get<int32_t>(L"moneyvalue");
+    if (!valid || val <= 0) return false;
+    outValue = val;
+    return true;
+}
+
+void RefundCoin(uint8_t slot, const std::wstring& coinName, void* machine) {
+    ue_wrap::FVector at{};
+    bool placed = false;
+    coop::RemotePlayer* rp = coop::players::Registry::Get().Puppet(slot);
+    void* body = (rp && rp->valid()) ? rp->GetActor() : nullptr;
+    if (body && ue_wrap::engine::TryGetActorLocation(body, at)) {
+        const ue_wrap::FVector fwd = ue_wrap::engine::GetActorForwardVector(body);
+        at.X += fwd.X * 70.0f;
+        at.Y += fwd.Y * 70.0f;
+        at.Z += 20.0f;
+        placed = true;
+    } else if (machine && R::IsLive(machine) && ue_wrap::engine::TryGetActorLocation(machine, at)) {
+        at.Z += 60.0f;
+        placed = true;
+    }
+    void* spawned = placed ? ue_wrap::miner::SpawnUpgradeProp(coinName.c_str(), at) : nullptr;
+    UE_LOGW("vending: REFUND coin slot=%u name='%ls' spawned=%p", slot, coinName.c_str(), spawned);
+}
+
+// A client's coin put in: never run locally on a client (avoids client-only balance divergence).
 sg::Verdict OnCoinPre(const sg::Call& c) {
     if (!ActiveClient() || !c.object || !R::IsLive(c.object)) return sg::Verdict::Run;
     void* coin = ObjParam(c, L"holdobject");
     const std::wstring key = KeyOf(c.object);
     if (key.empty() || !coin || !R::IsLive(coin)) {
-        UE_LOGI("vending: CLIENT's coin on '%ls' runs here: no held prop read from the call (key %d, coin %p)", key.c_str(), key.empty() ? 0 : 1, coin);
-        return sg::Verdict::Run;
+        UE_LOGW("vending: CLIENT's coin on '%ls' refused here: no held prop (key %d, coin %p)", key.c_str(), key.empty() ? 0 : 1, coin);
+        return sg::Verdict::Cancel;
     }
     coop::element::ElementId eid = coop::prop_element_tracker::GetPropElementIdForActor(coin);
     if (eid == coop::element::kInvalidId) eid = coop::remote_prop::ResolveMirrorEidByActor(coin);   // a host-made coin is a mirror here
-    if (eid == coop::element::kInvalidId) {
-        UE_LOGI("vending: CLIENT's coin %p on '%ls' runs here: it is no prop of the shared set (no element id)", coin, key.c_str());
-        return sg::Verdict::Run;
+    if (eid != coop::element::kInvalidId) {
+        coop::net::PropIgniteIntentPayload p{};
+        coop::net::WireKeyFromString(key, p.key);
+        p.elementId = static_cast<uint32_t>(eid);
+        p.verb = kVerbVendCoin;
+        const bool sent = g_session.load()->SendReliable(coop::net::ReliableKind::PropIgniteIntent, &p, sizeof(p));
+        UE_LOGI("vending: CLIENT's coin (eid %u) on '%ls' is refused here -- the host is asked to put it in: %d", p.elementId, key.c_str(), sent ? 1 : 0);
+        return sg::Verdict::Cancel;
     }
-    coop::net::PropIgniteIntentPayload p{};
-    coop::net::WireKeyFromString(key, p.key);
-    p.elementId = static_cast<uint32_t>(eid);
-    p.verb = kVerbVendCoin;
-    const bool sent = g_session.load()->SendReliable(coop::net::ReliableKind::PropIgniteIntent, &p, sizeof(p));
-    UE_LOGI("vending: CLIENT's coin (eid %u) on '%ls' is refused here -- the host is asked to put it in: %d", p.elementId, key.c_str(), sent ? 1 : 0);
+    if (coop::hand_item::IsLocalHandViewActor(coin)) {
+        auto* s = g_session.load();
+        const std::wstring coinName = ue_wrap::prop::GetPropNameString(coin);
+        if (coinName.empty() || coinName == L"None") {
+            UE_LOGW("vending: CLIENT's hand coin %p on '%ls' has no name -- cancelled", coin, key.c_str());
+            return sg::Verdict::Cancel;
+        }
+        coop::hand_item::FlushLocalHandNow(*s, coin);
+        coop::net::EconomyIntentPayload ep{};
+        ep.op = coop::net::economy_op::kVendingHandCoin;
+        ep.seq = ++g_handCoinSeq;
+        for (size_t i = 0; i < key.size() && i + 1 < sizeof(ep.targetKey); ++i)
+            ep.targetKey[i] = key[i] < 128 ? static_cast<char>(key[i]) : '?';
+        for (size_t i = 0; i < coinName.size() && i + 1 < sizeof(ep.itemName); ++i)
+            ep.itemName[i] = coinName[i] < 128 ? static_cast<char>(coinName[i]) : '?';
+        const bool sent = s->SendReliable(coop::net::ReliableKind::EconomyIntent, &ep, sizeof(ep));
+        if (sent) ue_wrap::engine::DestroyActor(coin);
+        UE_LOGI("vending: CLIENT's hand coin '%ls' on '%ls' forwarded via EconomyIntent: %d", coinName.c_str(), key.c_str(), sent ? 1 : 0);
+        return sg::Verdict::Cancel;
+    }
+    UE_LOGW("vending: CLIENT's unshared local coin %p on '%ls' refused here (no eid, not hand view)", coin, key.c_str());
     return sg::Verdict::Cancel;
 }
 
@@ -383,6 +473,7 @@ void Tick() {
     const auto now = Clock::now();
     if (std::chrono::duration_cast<std::chrono::milliseconds>(now - g_lastPoll).count() < kPollMs) return;
     g_lastPoll = now;
+    if (!g_getMoneyFn) g_getMoneyFn = ue_wrap::facts::Resolve(kRowVendGetMoney);
     if (host) HostPoll(s);
     else ClientPoll();
 }
@@ -433,6 +524,12 @@ bool TakeIntent(int senderSlot, const uint8_t* bytes, uint16_t len) {
         UE_LOGW("vending: slot %d asked for a machine this host does not hold ('%ls') -- dropped", senderSlot, coop::net::StringFromWireKey(p.key).c_str());
         return true;
     }
+    const auto reach = coop::element::IntentTarget::ForClientIntent(*s, static_cast<uint8_t>(senderSlot), kVendReachUU).Authorize(m);
+    if (!reach) {
+        UE_LOGW("vending: slot %d's intent on '%ls' refused -- out of reach (%s)",
+                senderSlot, coop::net::StringFromWireKey(p.key).c_str(), coop::element::OutcomeName(reach.outcome));
+        return true;
+    }
     if (p.verb == kVerbVendUse) {
         const uint8_t action = p.pad[0], slot = p.pad[1];
         if (action != kActionBuy && action != kActionChange) return true;
@@ -451,6 +548,7 @@ bool TakeIntent(int senderSlot, const uint8_t* bytes, uint16_t len) {
         const bool ran = fn && f.valid() && f.Set<void*>(L"player", player) && f.Set<uint8_t>(L"action", action) && ue_wrap::Call(m, f);
         UE_LOGI("vending: HOST ran slot %d's %s on '%ls' (slot %d): %d; balance %d -> %d", senderSlot, action == kActionBuy ? "buy" : "take-the-change",
                 coop::net::StringFromWireKey(p.key).c_str(), slot == kNoSlot ? -1 : slot, ran ? 1 : 0, before, IntOf(m, L"balance"));
+        BroadcastMachineNow(s, m);
         return true;
     }
     void* coin = coop::element::LivePropActor(static_cast<coop::element::ElementId>(p.elementId));
@@ -467,7 +565,68 @@ bool TakeIntent(int senderSlot, const uint8_t* bytes, uint16_t len) {
     const bool ran = ok && ue_wrap::Call(m, f);
     UE_LOGI("vending: HOST put slot %d's coin (eid %u) into '%ls': %d; balance %d -> %d", senderSlot, p.elementId,
             coop::net::StringFromWireKey(p.key).c_str(), ran ? 1 : 0, before, IntOf(m, L"balance"));
+    BroadcastMachineNow(s, m);
     return true;
+}
+
+void OnHandCoinIntent(coop::net::Session& session, const coop::net::EconomyIntentPayload& p, uint8_t senderSlot) {
+    if (session.role() != coop::net::Role::Host || senderSlot < 1 || senderSlot >= coop::net::kMaxPeers) return;
+    if (!g_coinRate[senderSlot].Take(kCoinBudget, NowMsVend())) {
+        UE_LOGW("vending: hand coin slot=%u rate limited", senderSlot);
+        return;
+    }
+    if (coop::players::Registry::Get().LifeOf(senderSlot) != coop::players::PuppetLife::Alive) {
+        UE_LOGI("vending: hand coin slot=%u refused -- sender not alive", senderSlot);
+        return;
+    }
+    if (coop::hand_item::HandStateOwed(senderSlot)) {
+        UE_LOGW("vending: hand coin slot=%u refused -- hand state owed", senderSlot);
+        return;
+    }
+    std::wstring key, coinName;
+    for (size_t i = 0; i < sizeof(p.targetKey) && p.targetKey[i] != '\0'; ++i) key.push_back(static_cast<wchar_t>(static_cast<unsigned char>(p.targetKey[i])));
+    for (size_t i = 0; i < sizeof(p.itemName) && p.itemName[i] != '\0'; ++i) coinName.push_back(static_cast<wchar_t>(static_cast<unsigned char>(p.itemName[i])));
+    const std::wstring curItem = coop::hand_item::HeldItem(senderSlot);
+    const std::wstring lastItem = coop::hand_item::LastHeldItem(senderSlot);
+    const uint32_t holdSeq = coop::hand_item::MainHoldSeq(senderSlot);
+    const bool used = (holdSeq != 0 && g_lastVendHoldSeq[senderSlot] == holdSeq);
+    const bool matches = !coinName.empty() &&
+        ((::_wcsicmp(curItem.c_str(), coinName.c_str()) == 0) ||
+         (!coop::hand_item::HoldsItem(senderSlot) && ::_wcsicmp(lastItem.c_str(), coinName.c_str()) == 0 && holdSeq != 0));
+    if (used || !matches) {
+        UE_LOGW("vending: hand coin slot=%u '%ls' refused -- hand mismatch (cur='%ls' last='%ls' seq=%u used=%d)",
+                senderSlot, coinName.c_str(), curItem.c_str(), lastItem.c_str(), holdSeq, used ? 1 : 0);
+        return;
+    }
+    if (holdSeq != 0) g_lastVendHoldSeq[senderSlot] = holdSeq;
+    void* m = MachineByKey(key);
+    if (!m) {
+        UE_LOGW("vending: hand coin slot=%u machine '%ls' missing -- refunding '%ls'", senderSlot, key.c_str(), coinName.c_str());
+        RefundCoin(senderSlot, coinName, nullptr);
+        return;
+    }
+    const auto reach = coop::element::IntentTarget::ForClientIntent(session, senderSlot, kVendReachUU).Authorize(m);
+    if (!reach) {
+        UE_LOGW("vending: hand coin slot=%u machine '%ls' out of reach (%s) -- refunding '%ls'",
+                senderSlot, key.c_str(), coop::element::OutcomeName(reach.outcome), coinName.c_str());
+        RefundCoin(senderSlot, coinName, m);
+        return;
+    }
+    int32_t coinValue = 0;
+    if (!GetCoinValue(m, coinName, coinValue) || coinValue <= 0) {
+        UE_LOGW("vending: hand coin slot=%u '%ls' rejected by getMoneyFromName -- refunding", senderSlot, coinName.c_str());
+        RefundCoin(senderSlot, coinName, m);
+        return;
+    }
+    const int32_t bo = R::FindPropertyOffset(R::ClassOf(m), L"balance");
+    if (bo < 0) return;
+    int32_t& bal = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(m) + bo);
+    const int32_t before = bal;
+    bal += coinValue;
+    Refresh(m);
+    BroadcastMachineNow(&session, m);
+    UE_LOGI("vending: HOST accepted hand coin slot=%u '%ls' (+%d) on '%ls'; balance %d -> %d",
+            senderSlot, coinName.c_str(), coinValue, key.c_str(), before, bal);
 }
 
 void QueueConnectBroadcastForSlot(int /*slot*/) { g_resendAll = true; }
@@ -476,6 +635,10 @@ void OnDisconnect() {
     g_stage.clear();
     g_host.clear();
     g_resendAll = false;
+    for (uint8_t slot = 0; slot < coop::net::kMaxPeers; ++slot) {
+        g_lastVendHoldSeq[slot] = 0;
+        g_coinRate[slot].Reset();
+    }
 }
 
 }  // namespace coop::vending_sync

@@ -53,6 +53,13 @@ own, shown as copies elsewhere (see [npcs-and-kerfur.md](npcs-and-kerfur.md); `c
 (`VOTVCOOP_EVENT_FIRE_DRILL=spawnBlackFog:560` on both peers: the host's state carried the bit from the spawn to the fog's end and the client ran its
 own `spawnBlackFog` at the first state that carries it).
 
+The two-second weather pulse also sends `EventCue` 144 with the rolling fog's `Time`, `Duration` and `fogPhase`.
+The phase offset can exceed one. Cue 145 carries the black fog's `A`. It rises from zero to one, then counts
+down from 180 seconds. A joining client lets the game cross the threshold and uses the following pulse to
+correct the countdown. Both cues adjust an existing actor. When the last guest leaves, the host retains weak
+references to its eyes. On reconnect it reads the current fog's live eyes, reuses the surviving identifiers
+and assigns identifiers to eyes that appeared while it was alone.
+
 The red sky is a story event actor that the clock's hour pulse toggles at noon on every peer (a living one ends, else a one-percent roll starts
 one), dispatched inside the Blueprint, where the script-body gate still sees the toggle: the host sends its red sky as each toggle leaves it, and a
 client refuses its own and runs the host's through the same toggle (`coop/world/weather_redsky`). The Bad Sun is a story event actor too, but every
@@ -63,10 +70,45 @@ once and leaves an active one to fade by its own clock (`coop/world/weather_bads
 07:00), the wire half (a spawn, a refused client spawn, the end, a rejoin and a joiner's stale copy, each with its red) and the day cycle's midnight
 route; the cheat menu's route is `[RD]`, its handler needing a Sandbox or flying world.
 
-The anti-gravity event lifts props on the host alone, and the host streams each lifted prop on the driven-prop channel until it rests
-(`coop/world/agrav_sync`), 128 props at a time, the nearest to a player first: a prop lifted while every slot is taken floats on the host alone, and
-when the event ends the host sends its resting place, forty props a second `[V]` (`VOTVCOOP_EVENT_FIRE_DRILL=agrav:110:trigger_agrav_C`: of 959 props
-lifted, 129 were streamed while they floated, 545 were sent their resting place, 273 had not moved and 12 were never sent). Fireflies are the one
+The anti-gravity event runs on the host. The driven-prop channel rotates through up to 1024 lifted props, nearest players first.
+The packet size stays fixed, so each prop gets fewer samples during a large lift. When the event ends, the host queues moved
+props that missed the stream at forty per second. A transient refusal gets up to three retries. Child actors belong to their
+parent and have no independent network identity. In `b13_agrav05`, the guest received 837 of 871 lifted objects,
+25 stayed in place and nine were children. Of the 837, 824 received an end pose and 13 were removed. The guest
+observed all 44 sampled lifts but 27 objects drifted over 20 cm after physics resumed. The host staggers releases
+from the bottom of the stack. A landing hint in the end packet distinguishes a resting body from a disabled mesh.
+Only the host sets this hint. The client checks a resting copy after three seconds. Displacement between
+10 and 300 cm triggers a return to the host pose and the game's loose-prop sleep verb. Three seconds later
+one retry is allowed if the body has moved again and stopped. A grab, new drive, changed binding or frozen
+prop cancels the correction. The ship's own `cloak(Forward)` runs on cue 149. The guest never calls
+`runTrigger`. Both cloak edges reached the guest in `b13_agrav07`. The guest now switches the steady light
+and hover sound with the reveal. In `b13_agravaudio11` both lights switched off at the end and the guest's
+hover audio component stopped. The second light's flicker is computed locally. Peak readings differed.
+Five sampled props with identical END coordinates drifted over 20 cm on the guest before the grab test.
+One of 835 streams lacked a confirmed end or deletion on the guest.
+
+Rolling fog uses cue 144 for the signed `Time` offset, positive duration and phase. A controller can start with
+negative `Time`. In `b13_return02` the guest followed both -620.106 and -185.091. The duration and phase
+survived a guest process restart. The weather lane continues to own the actor and its alpha.
+
+The basement uses event cue 146. The host samples nine pipes in coordinate order and the flood volume twice a second.
+A layout mismatch discards the sample. The guest updates changed pipes with `State` and the water with `setLevel`.
+Every five seconds the host refreshes the full state. A successful guest toolbox action sends EventPropIntent 3
+with the layout and pipe index. The host checks the ready player, damage, tool and distance (400 cm), then clears
+the damage without using the toolbox again. This covers levels with the nine original pipe positions.
+The host accepts descendants of the toolbox class. In `b13_repairtape_firehost01` a guest used duct tape
+once and the host accepted one repair. The 13 paired measurements differed by at most 0.946 cm.
+In `b13_repairtape_fireguest03` one guest click produced one `attemptIgnite` and one `ignite` on the host.
+There was one fuse and one blast. The same guest then repaired a pipe with duct tape once. Water levels
+differed by at most 0.983 cm across 13 paired readings.
+In `b13_return02` the first leak stayed repaired and the second remained active across a guest restart.
+The nine paired water samples after rejoin differed by at most 0.544 cm.
+
+Event cue 148 carries the Halloween master's score and completion flag. The guest writes the tally without
+calling `addPumpkin` again. In `b13_pumpkin01` the host earned `halloween13_pt1` and both peers reached 13.
+Neither master's completion flag changed. The story save had no pumpkin locations to test physical pickup.
+
+Fireflies are the one
 peer-symmetric weather: the spawner rolls a ring around the local camera, so every peer keeps its own and shares each spawn (`coop/world/firefly_sync`).
 
 ### Who rolls
@@ -341,7 +383,8 @@ unless it already has an actor of its own for it, or the actor reads the one pla
 | `baocoin_C` | enrolled | the sell gun's coin: a plain `AActor`, never a save actor, and it lies until collected |
 | `piramid2_C` | enrolled | the piramid lane's replay needs the joiner's mirror (`piramid_sync` runs after this walk) |
 | `obelisk_C`, `holeBottom_C`, `saltpile_C`, `soltomiaCleaning_C` | enrolled | save actors; the joiner's own load holds one and the mirror adopts it within 3 m (`AdoptsSaveTwin`), so the row also makes the host's later destroy reach it; `[V]` for the salt pile |
-| `ufoDropper_body_C`, `_car_C`, `_tank_C`, `_pig_C`, `firetank_C` | skipped | save actors (`ufoDropper_C : actor_save_C`; `firetank_C` implements the save interface itself): the blob the joiner loads carries a standing saucer or tank, and no twin adoption exists for these |
+| `dreamer_dreambase_C`, `snowman_C` | enrolled | the client adopts a matching save actor within 3 m. Verified for the dream marker in `jlDreamLeaves`. |
+| `ufoDropper_body_C`, `_car_C`, `_tank_C`, `_pig_C`, `firetank_C` | enrolled | the client can adopt a matching save actor within 3 m. The tank deployment test covered live creation only. |
 | `skyUfo_C`, `tentacleBallsFollower_C`, `skyFallingEvent_C`, `piramidSubpawn_C` | skipped | level actors and triggers nothing spawns (`skyUfo_C`, `tentacleBallsFollower_C`, whose pack belongs to the creature lane), the child of the sandbox `piramidTest_C`, and `skyFallingEvent_C`, which is bound to one player: it attaches to player camera manager 0 and punches `getMainPlayer` |
 
 Each class with a standing instance logs `world-actor[join-enrol]` with the count and the number enrolled now, and a class that carries `skipSave` (a
@@ -406,6 +449,7 @@ join has settled. A client's harvest leaves the host's plant empty and the item 
 | `WeatherState`, `LightningStrike`, `RedSky`, `BadSun` | the host to all | the state fields; a strike location; the red sky's edge; whether a Bad Sun exists |
 | `FireflySpawn` | each peer, relayed | one spawn |
 | `EventFire`, `EventSnapshot`, `EventCue` | the host to all; the host to one joiner; the host to all | a fired row; an in-flight event; an emitter cue |
+| `EventPropIntent` | client to host | action 4 on a keyed rolling snowball or prank box. The host checks the player's state, range, rate, class and previous use. |
 | `WorldActorSpawn`, `WorldActorDestroy`, `WorldActorPose` (stream) | the host to all | an event actor's birth with scale and blob; its death; full-rotation poses |
 | `PyramidGather` | the host to all | the gather commit |
 | `AmbientFixtureState` (families `kLevelFixture`, `kPillarGrowth`, `kDoorJam`) | the host to all | a level fixture's pose, shown and alive, by its level name; a Basalt Pillar's height by its element id; a door's `jammed` |

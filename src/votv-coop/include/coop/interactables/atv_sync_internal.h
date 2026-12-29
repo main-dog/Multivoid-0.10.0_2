@@ -100,6 +100,9 @@ struct AtvEntry {
     // zero, because a zero seed fires updTires' BreakConstraint x8 on a settled correct rig, and
     // a baseline advanced per packet starves updDirt forever on slow drift.
     ue_wrap::atv_condition::Snapshot condExpressed{};
+    bool mirrorRunning = false;
+    bool mirrorThrottle = false;
+    uint8_t lastSentControls = 0;
     bool  condExpressedSeeded = false;
     void* condExpressedActor  = nullptr;  // reseed when the entry repoints to a new actor
     // Idle-syncer change gate, condition half: the payload's condition block as of the last

@@ -26,6 +26,7 @@
 
 #include <windows.h>
 
+#include <deque>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -55,8 +56,23 @@ std::unordered_map<uint32_t, Drive>   g_drives;    // eid -> drive
 std::unordered_map<uint32_t, uint8_t> g_endedGen;  // eid -> the generation its end edge closed
 // eid -> the generation whose END pose ApplyEnd wrote, and onto which actor: captured with its slot
 // serial, so a successor re-created in the same slot does not read as the actor the pose was written on.
-struct EndOnActor { uint8_t gen = 0; ue_wrap::CachedObjRef actor; };
+struct EndOnActor { uint8_t gen = 0; ue_wrap::CachedObjRef actor; bool taken = false; };
 std::unordered_map<uint32_t, EndOnActor> g_endOnActor;
+
+// Only a just-landed stack gets a second position check. The host may have rested on
+// a thin shelf while local contact resolution put the copy on the shelf below.
+struct Landing {
+    uint64_t due;
+    coop::net::PropDriveEndPayload pose;
+    bool retry = false;
+};
+constexpr uint64_t kLandingCheckMs = 3000;
+std::deque<Landing> g_landings;
+
+bool LandingDrift(float dx, float dy, float dz) {
+    const float squared = dx*dx + dy*dy + dz*dz;
+    return squared > 10.f*10.f && squared < 300.f*300.f;
+}
 // eid -> a generation a hand took over before its end edge landed. Its end pose is older than
 // whatever the hand did since, so a late end of it closes the generation and writes nothing.
 std::unordered_map<uint32_t, uint8_t> g_yieldedGen;
@@ -153,6 +169,7 @@ void ApplyEnd(void* actor, const coop::net::PropDriveEndPayload& p, bool parkedH
     EndOnActor& on = g_endOnActor[p.eid];
     on.gen = p.gen;
     on.actor.Set(actor);
+    on.taken = false;
     g_ends[g_endCount++ % kRecentEnds] = AppliedEnd{p.eid, ue_wrap::FVector{p.x, p.y, p.z}, ::GetTickCount64()};
     E::SetActorRotation(actor, ue_wrap::FRotator{p.pitch, p.yaw, p.roll});
     // The host's static, frozen and sleep at the end first: a hook that bites a frozen prop unfreezes it on
@@ -162,7 +179,14 @@ void ApplyEnd(void* actor, const coop::net::PropDriveEndPayload& p, bool parkedH
     coop::prop_wire_parity::ConvergeStatic(actor, p.physFlags);
     coop::prop_wire_parity::ConvergeFrozenSleep(actor, p.physFlags);
     if (!PhysicsStaysOff(actor)) {
-        coop::prop_wire_parity::RestoreSpParityPhysicsAfterConverge(actor, p.physFlags);
+        if (p._pad[0] == kLiftDisabled && parkedHere) {
+            // The host's component actually stopped simulating. Preserve that state until the next verb.
+            if (auto* mesh = PR::GetStaticMesh(actor)) E::SetComponentSimulatePhysics(mesh, false);
+        } else {
+            coop::prop_wire_parity::RestoreSpParityPhysicsAfterConverge(actor, p.physFlags);
+        }
+        if (p._pad[0] == kLiftResting && parkedHere && g_landings.size() < 1024)
+            g_landings.push_back({AD::NowMs()+kLandingCheckMs,p});
         const float lin2 = p.linVelX * p.linVelX + p.linVelY * p.linVelY + p.linVelZ * p.linVelZ;
         if (parkedHere && coop::prop_wire_parity::SpParitySimulate(p.physFlags) && lin2 > 0.f) {
             void* mesh = PR::GetStaticMesh(actor);
@@ -221,7 +245,11 @@ void ApplyPose(const coop::net::PropDriveRow& e, uint64_t nowMs, const char* who
     // A hand's stream on the same prop wins: the holder is its syncer for as long as it
     // holds it, and the host closes this stream the moment it sees the hand.
     if (coop::prop_drive_host::InAHand(actor)) {
-        // The first pose found the prop already in a hand: the generation is the hand's.
+        // The first unreliable pose of a host throw can beat its reliable
+        // release. While we still see that host hand, wait for release. Do
+        // not close the new generation or discard its eventual rest pose.
+        if (coop::remote_prop::DrivingSlotOf(actor)==0) return;
+        // A local hand taking over still closes the generation.
         YieldToHand(eid, e.ctx, nullptr, actor);
         UE_LOGI("[PROP-DRIVE] %s eid=%u gen=%u -- a hand holds it at the first pose; "
                 "generation yielded", who, eid, static_cast<unsigned>(e.ctx));
@@ -298,9 +326,52 @@ void ReleaseHost(const coop::net::PropDriveEndPayload& end) {
             static_cast<unsigned>(end.gen), end.x, end.y, end.z, static_cast<unsigned>(end.physFlags));
 }
 
+void CancelLanding(void* actor) {
+    if (!actor || g_landings.empty()) return;
+    for (const auto& row : g_landings) {
+        auto it = g_endOnActor.find(row.pose.eid);
+        if (it != g_endOnActor.end() && it->second.actor.Is(actor)) it->second.taken = true;
+    }
+}
+
 void TickApplyAndDrive(coop::net::Session& s) {
     UE_ASSERT_GAME_THREAD("prop_drive_stream::TickApplyAndDrive");
     const uint64_t nowMs = AD::NowMs();
+    for (int budget = 8; budget > 0 && !g_landings.empty() && g_landings.front().due <= nowMs; --budget) {
+        const auto check = g_landings.front();
+        g_landings.pop_front();
+        const auto& p = check.pose;
+        if (s.role() != coop::net::Role::Client || nowMs-check.due > 1000 || g_drives.count(p.eid) ||
+            coop::prop_syncer::SkipsHostPose(p.eid) || YieldedAtOrAfter(p.eid,p.gen)) continue;
+        const auto end = g_endOnActor.find(p.eid);
+        if (end == g_endOnActor.end() || end->second.gen != p.gen || end->second.taken) continue;
+        auto* actor = end->second.actor.Get();
+        ue_wrap::FVector at{};
+        auto* el = coop::element::Registry::Get().Get(p.eid);
+        if (!actor || !el || el->GetActor() != actor || PhysicsStaysOff(actor) ||
+            PR::IsSleeping(actor) || coop::prop_drive_host::InAHand(actor) ||
+            !E::TryGetActorLocation(actor,at)) continue;
+        const float dx=at.X-p.x, dy=at.Y-p.y, drop=p.z-at.Z;
+        if (!LandingDrift(dx,dy,drop)) continue;
+        // A neighbouring item arriving on the same shelf can wake the first
+        // correction. Revisit that copy once after the contact settles. Do not
+        // snap a moving body or extend the retry window on another contact.
+        if (check.retry && !E::IsActorRootBodyAtRest(actor)) continue;
+        auto* mesh = PR::GetStaticMesh(actor);
+        if (!mesh || !E::IsComponentSimulatingPhysics(mesh)) continue;
+        // As on a save load, place the kinematic copy first. Moving it after
+        // setPropProps can wake a stack the game just put to sleep.
+        E::SetComponentSimulatePhysics(mesh,false);
+        const bool moved = E::SetActorLocation(actor,{p.x,p.y,p.z});
+        if (moved) E::SetActorRotation(actor,{p.pitch,p.yaw,p.roll});
+        const auto resting = static_cast<uint8_t>(p.physFlags | coop::net::propspawn_flags::kSleep);
+        if (moved) coop::prop_wire_parity::ConvergeFrozenSleep(actor,resting);
+        const bool asleep = moved && PR::IsSleeping(actor);
+        coop::prop_wire_parity::RestoreSpParityPhysicsAfterConverge(actor,asleep ? resting : p.physFlags);
+        if (asleep && !check.retry) g_landings.push_back({nowMs+kLandingCheckMs,p,true});
+        UE_LOGI("[PROP-DRIVE] landing eid=%u sleep correction=%d sim=%d actor=%p delta=(%.1f,%.1f,%.1f) retry=%d",
+                p.eid,asleep,E::IsComponentSimulatingPhysics(mesh),actor,dx,dy,-drop,check.retry);
+    }
     g_batch.clear();
     // The host's own batch slot is never written (a client's rows go to the origin stores), so only a client drains it.
     if (s.role() != coop::net::Role::Host && s.TakeRemotePropDriveBatch(g_batch)) {
@@ -460,6 +531,7 @@ void OnDisconnect() {
     g_drives.clear();
     g_endedGen.clear();
     g_endOnActor.clear();
+    g_landings.clear();
     g_yieldedGen.clear();
     g_miss.clear();
     g_devView.clear();

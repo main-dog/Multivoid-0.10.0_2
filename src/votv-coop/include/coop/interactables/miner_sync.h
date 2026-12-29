@@ -28,6 +28,7 @@ void OnActionIntent(coop::net::Session& session, const coop::net::MinerActionInt
                     uint8_t senderSlot);
 void OnState(const coop::net::MinerStatePayload& payload);
 void QueueConnectBroadcastForSlot(int slot);
+void OnWorldChange();
 void OnDisconnect();
 
 }  // namespace coop::miner_sync

@@ -219,4 +219,63 @@ bool CallSleep(void* bed) {
     return ue_wrap::Call(gm, f);
 }
 
+bool ReadBedDreamProb(float& outProb) {
+    outProb = 0.05f;
+    void* gm = world_singleton::Gamemode();
+    if (!gm) return false;
+    // Prefer bedSleepProb() if declared on mainGamemode_C.
+    if (void* fn = R::FindDispatchFunctionCached(R::ClassOf(gm), L"bedSleepProb")) {
+        ParamFrame f(fn);
+        if (f.valid() && Call(gm, f)) {
+            float v = f.Get<float>(L"ReturnValue");
+            if (v >= 0.f && v <= 1.f) {
+                outProb = v;
+                return true;
+            }
+        }
+    }
+    if (g_offBed >= 0) {
+        void* bed = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(gm) + g_offBed);
+        if (bed && R::IsLive(bed)) {
+            const int32_t off = R::FindPropertyOffset(R::ClassOf(bed), L"dreamProb");
+            if (off >= 0) {
+                const float v = *reinterpret_cast<const float*>(reinterpret_cast<const uint8_t*>(bed) + off);
+                if (v >= 0.f && v <= 1.f) {
+                    outProb = v;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool TriggerLocalNightmare() {
+    void* gm = world_singleton::Gamemode();
+    if (!gm) return false;
+    void* cls = R::ClassOf(gm);
+    if (!cls) return false;
+    // Wake first if needed? In 0.9.0n/0.10.0_2 createDream handles waking into the dream level.
+    static const wchar_t* const kNames[] = { L"createDream", L"startDream", L"spawnDream" };
+    for (const wchar_t* name : kNames) {
+        void* fn = R::FindDispatchFunctionCached(cls, name);
+        if (!fn) continue;
+        // Call wakeup first if present, matching native sleep nightmare roll (wakeup() -> createDream()).
+        if (void* wakeFn = R::FindDispatchFunctionCached(cls, L"wakeup")) {
+            ParamFrame wf(wakeFn);
+            if (wf.valid()) {
+                wf.Set<bool>(L"passOut", false);
+                Call(gm, wf);
+            }
+        }
+        ParamFrame f(fn);
+        if (!f.valid()) continue;
+        const bool ok = Call(gm, f);
+        UE_LOGI("sleep: TriggerLocalNightmare invoked mainGamemode_C::%ls -> ok=%d", name, ok ? 1 : 0);
+        return ok;
+    }
+    UE_LOGW("sleep: TriggerLocalNightmare found no dream function on mainGamemode_C");
+    return false;
+}
+
 }  // namespace ue_wrap::sleep

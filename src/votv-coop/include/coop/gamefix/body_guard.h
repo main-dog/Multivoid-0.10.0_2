@@ -14,7 +14,8 @@ namespace coop::gamefix {
 
 class BodyGuard {
 public:
-    constexpr BodyGuard(const char* what, uint64_t bodyHash) : what_(what), want_(bodyHash) {}
+    constexpr BodyGuard(const char* what, uint64_t bodyHash, uint64_t fixedBody = 0)
+        : what_(what), want_(bodyHash), fixed_(fixedBody) {}
 
     // True when `function`'s statements hash to the body the fix corrects. The verdict for a new
     // function object is logged once.
@@ -23,6 +24,7 @@ public:
 private:
     const char* what_;
     uint64_t    want_;
+    uint64_t    fixed_;
     void*       fn_ = nullptr;
     int32_t     fnIdx_ = -1;
     int32_t     fnSerial_ = 0;

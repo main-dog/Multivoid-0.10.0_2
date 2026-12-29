@@ -192,6 +192,7 @@ AtvRefusal SitTests(const AtvEntry& e, uint8_t who) {
     // must fail. Resolved once.
     static const bool s_redOccupied =
         coop::config::ResolveEnum(coop::config_registry::rows::atv_health_red) == "occupied";
+    if (ue_wrap::atv_passenger::HasDeck(e.actor) && A::GetHealth(e.actor) <= 0.f) return AtvRefusal::NoTarget;
     if (SeatedAnywhere(who)) return AtvRefusal::AlreadySeated;
     if (!s_redOccupied && e.occupantSlot != kNoSeat) return AtvRefusal::Occupied;
     return AtvRefusal::Admitted;
@@ -349,6 +350,7 @@ int FirstFreeSeat(const AtvEntry& e) {
 // may board an empty ATV, and a driver's leaving ejects nobody.
 coop::net::AtvPassengerRefusal BoardTests(const AtvEntry& e, uint8_t who, int* seat) {
     using Refusal = coop::net::AtvPassengerRefusal;
+    if (!ue_wrap::atv_passenger::HasDeck(e.actor) || A::GetHealth(e.actor) <= 0.f) return Refusal::NoTarget;
     if (SeatedAnywhere(who)) return Refusal::AlreadySeated;
     *seat = FirstFreeSeat(e);
     return *seat >= 0 ? Refusal::Admitted : Refusal::Full;
@@ -368,7 +370,9 @@ void SweepPassengers(uint64_t nowMs) {
             const uint8_t who = e.passengerSlot[i];
             if (who == kNoSeat || who == 0) continue;
             const char* why = nullptr;
-            if (coop::players::Registry::Get().LifeOf(who) == coop::players::PuppetLife::Dead) {
+            if (A::GetHealth(e.actor) <= 0.f) {
+                why = "ATV destroyed";
+            } else if (coop::players::Registry::Get().LifeOf(who) == coop::players::PuppetLife::Dead) {
                 why = "dead";
             } else {
                 FVector seatAt{}, claimed{};
@@ -562,6 +566,10 @@ void RunPass(uint64_t nowMs) {
     for (auto& kv : g_atvs) {
         AtvEntry& e = kv.second;
         if (e.syncerSlot == 0 || !R::IsLiveByIndex(e.actor, e.idx)) continue;
+        if (e.occupantSlot != kNoSeat && ue_wrap::atv_passenger::HasDeck(e.actor) && A::GetHealth(e.actor) <= 0.f) {
+            e.occupantSlot = kNoSeat;
+            e.stampDue = true;
+        }
         const uint8_t syncer = e.syncerSlot;
         // 1. silent: the host takes the ATV, and the seat with it when that client held it. MTA's syncer sends only
         // on change (CUnoccupiedVehicleSync.cpp:459), so silence is normal there; here a syncer streams.

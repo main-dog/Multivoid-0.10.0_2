@@ -227,8 +227,10 @@ index-to-id sidecar of step 2 is the intended replacement for the position match
 
 ### A world change mid-session
 
-A level travel replaces the engine world (a cave is not one: the caves are the gameplay map's own,
-kept by its `caveMaster`). The client's registry re-seeds, and when the current world differs from
+Travelling between `untitled_1` and `sl_caves` replaces the engine world for the entire group.
+On return, a guest looks for the current map's entrance to `sl_caves` before using the host's
+position. The host's puppet can still be at the checkpoint during the load. The client's registry
+re-seeds, and when the current world differs from
 the one this connection settled on, the client re-announces after the new world's save replay has
 returned and a fresh probe session settles its load tail; the host runs the connect replay again. The replay is idempotent, and the
 join-once placement is not repeated. The lanes that refuse a client's own calls of a device's verbs

@@ -10,6 +10,9 @@
 // into the allowlist.
 
 #include "coop/world/world_actor_sync.h"
+#include "coop/world/event_prop.h"
+#include "coop/net/net_clock.h"
+#include "poolwalker_pose.h"
 
 #include "world_actor_detail.h"  // co-located private header (src tree, not include/)
 
@@ -471,6 +474,15 @@ void TickPoseStream() {
     std::vector<DeadWa> dead;
 
     int truncated = 0;
+    static uint64_t nextSnow = 0;
+    const auto nowSnow = coop::net::NowMs();
+    const bool refreshSnow = nowSnow >= nextSnow;
+    if (refreshSnow) nextSnow = nowSnow + 500;
+    // B15.2 (RAW-680): throttle pose batch reads/sends to 30 ms while keeping dead-retire every tick.
+    constexpr uint64_t kWaPoseIntervalMs = 30;
+    static uint64_t s_lastWaBatchMs = 0;
+    const bool sendPoseBatch = connected && (s_lastWaBatchMs == 0 || (nowSnow - s_lastWaBatchMs) >= kWaPoseIntervalMs);
+    if (sendPoseBatch) s_lastWaBatchMs = nowSnow;
     for (coop::element::WorldActor* el : elems) {
         if (!el) continue;
         void* actor = el->GetActor();
@@ -479,7 +491,7 @@ void TickPoseStream() {
             dead.push_back({actor, el->GetId()});
             continue;
         }
-        if (!connected) continue;  // no peers: lifecycle-only pass, no batch to build
+        if (!sendPoseBatch) continue;  // lifecycle-only pass off-cadence or with no peers
         // The cap check comes first: the location and rotation reads are each a full ProcessEvent
         // dispatch with a heap allocation, so hoisting them above the check makes the walk cost two
         // dispatches per live WA per tick, unbounded in exactly the population this feature
@@ -492,7 +504,8 @@ void TickPoseStream() {
         // the cap, so the sent pose is only recorded for a pose about to be batched; recorded
         // before truncation, an actor whose final resting tick was the truncated one would latch
         // that pose as sent and freeze its mirror mid-flight.
-        if (!el->PoseChangedSinceLastSend(loc, rot)) continue;
+        const bool snow = el->GetTypeName() == "snowman_C";
+        if (!el->PoseChangedSinceLastSend(loc, rot) && !(snow && refreshSnow)) continue;
         coop::net::WorldActorPoseSnapshot snap{};
         snap.elementId = static_cast<uint32_t>(el->GetId());
         snap.x = loc.X; snap.y = loc.Y; snap.z = loc.Z;
@@ -504,6 +517,7 @@ void TickPoseStream() {
         // that is streamed, including the post-stop easing no position delta can see. Other
         // classes: facing is the actor yaw.
         snap.auxYaw = snap.yaw;
+        if (snow) snap.auxTargetEid = coop::event_prop::ReadSnow(actor);
         if (el->GetTypeName() == "piramid2_C") {
             float hy = 0.f;
             if (coop::piramid_sync::ReadHostHeadingYaw(actor, hy))
@@ -548,7 +562,7 @@ void TickPoseStream() {
                         snap.elementId, snap.x, snap.y, snap.z, snap.yaw, snap.auxYaw, batch.size(), connected ? 1 : 0);
         }
     }
-    if (!connected) return;  // publish is peer-dependent
+    if (!sendPoseBatch) return;  // publish and host-read trace follow the 30 ms connected cadence
     if (truncated > 0) {
         static bool s_warned = false;
         if (!s_warned) { s_warned = true;
@@ -558,6 +572,10 @@ void TickPoseStream() {
     static bool s_loggedFirst = false;
     if (!batch.empty() && !s_loggedFirst) { s_loggedFirst = true;
         UE_LOGI("world-actor-pose: streaming %zu WorldActor(s) -> peers (first batch)", batch.size()); }
+    if (batch.size() < coop::net::kMaxWorldActorBatchEntries) {
+        coop::net::WorldActorPoseSnapshot pool{};
+        if (poolwalker_pose::Read(pool)) batch.push_back(pool);
+    }
     s->SetLocalWorldActorPoseBatch(batch);  // by const-ref copy; our static `batch` keeps its buffer
 }
 

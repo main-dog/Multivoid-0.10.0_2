@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 namespace coop::net {
 class Session;
@@ -52,5 +53,11 @@ void OnDisconnect();
 
 // Diagnostics/drill helper: number of child props currently tracked as glued on the host.
 size_t HostGluedCount();
+
+// PropSnapPos only. With bit 7 present, bit 0 is the actual simulation
+// switch for this open container, independent of whether its body is awake.
+inline constexpr uint8_t kSnapRootKnown = 0x80;
+uint8_t SnapPhysics(void* actor, uint8_t flags);
+void ApplySnapPhysics(void* actor, uint8_t flags);
 
 }  // namespace coop::garbage_sync

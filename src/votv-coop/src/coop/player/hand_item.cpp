@@ -20,6 +20,7 @@
 #include "ue_wrap/core/hot_path_guard.h"  // UE_ASSERT_GAME_THREAD
 #include "ue_wrap/actors/inventory.h"   // the hands' item names
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/core/object_index.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/types.h"
 
@@ -263,8 +264,8 @@ void TickOwner(coop::net::Session& session, void* local, void* holdingProp) {
         // pointer latch would never see.
         static uint32_t sSameStreak = 0;
         const int32_t idx = R::InternalIndexOf(holdingProp);
-        if (holdingProp == g_ownHeldPtr && idx == g_ownHeldIdx &&
-            (++sSameStreak % 30) != 0) {
+        const bool actorChanged = (holdingProp != g_ownHeldPtr || idx != g_ownHeldIdx);
+        if (!actorChanged && (++sSameStreak % 30) != 0) {
             return;
         }
         if (holdingProp != g_ownHeldPtr && g_ownHeldPtr) {
@@ -277,7 +278,7 @@ void TickOwner(coop::net::Session& session, void* local, void* holdingProp) {
         const std::wstring cls = R::ClassNameOf(holdingProp);
         const std::wstring name = ReadItemName(holdingProp);
         const std::wstring item = ue_wrap::inventory::ReadHeldItemName(ue_wrap::inventory::Hand::Main);
-        if (!g_ownHas || cls != g_ownCls || name != g_ownName || item != g_ownItem) {
+        if (!g_ownHas || actorChanged || cls != g_ownCls || name != g_ownName || item != g_ownItem) {
             g_ownHas = true;
             g_ownCls = cls;
             g_ownName = name;
@@ -334,6 +335,16 @@ void TickOwner(coop::net::Session& session, void* local, void* holdingProp) {
         // No reconcile request: the released actor was expressed above, and inventory spawns ride
         // the finish-spawn seam.
     }
+}
+
+void FlushLocalHandNow(coop::net::Session& session, void* overrideActor) {
+    if (!session.connected()) return;
+    void* local = coop::players::Registry::Get().Local();
+    if (!local || !R::IsLive(local)) return;
+    void* held = (overrideActor && R::IsLive(overrideActor) && ue_wrap::prop::IsDescendantOfProp(overrideActor))
+                     ? overrideActor
+                     : LocalHandActor();
+    TickOwner(session, local, held);
 }
 
 void* LocalHandActor() {
@@ -458,6 +469,19 @@ bool HandleHandItem(coop::net::Session& session,
         // class without case. The host's verbs and its mirror read the applied state, at most a refill behind.
         PendingHand& pend = PendingOf(hand, describedSlot);
         if (SameHeld(in, HandOf(hand, describedSlot))) {
+            if (in.has && hand == Hand::Main) {
+                if (pend.pace.Offer(kHandBudget, coop::net::NowMs())) {
+                    SlotHand& h = HandOf(hand, describedSlot);
+                    ++h.holdSeq;
+                    coop::hand_history::Note(describedSlot, true, h.cls, coop::net::NowMs());
+                } else {
+                    pend.pace.Withdraw();
+                    if (const uint32_t n = DropToLog(msg.senderPeerSlot))
+                        UE_LOGW("hand_item: slot %u repeated hand item past budget -- dropping (%u from this slot)",
+                                static_cast<unsigned>(describedSlot), n);
+                }
+                return true;
+            }
             pend.pace.Withdraw();
             return true;
         }
@@ -541,6 +565,16 @@ bool HeldClassIs(uint8_t slot, const wchar_t* cls) {
     if (slot >= coop::players::kMaxPeers || !cls) return false;
     const SlotHand& h = g_hands[slot];
     return h.has && ::_wcsicmp(h.cls.c_str(), cls) == 0;
+}
+
+bool HeldClassIsOrDescendant(uint8_t slot, const wchar_t* baseClass) {
+    if (slot >= coop::players::kMaxPeers || !baseClass) return false;
+    const SlotHand& h = g_hands[slot];
+    if (!h.has) return false;
+    if (::_wcsicmp(h.cls.c_str(), baseClass) == 0) return true;
+    void* baseObj = ue_wrap::object_index::ClassByName(baseClass);
+    void* clsObj  = ue_wrap::object_index::ClassByName(h.cls.c_str());
+    return baseObj && clsObj && R::IsDescendantOfAny(clsObj, &baseObj, 1);
 }
 
 bool OwnAnnounced(const wchar_t* cls) {

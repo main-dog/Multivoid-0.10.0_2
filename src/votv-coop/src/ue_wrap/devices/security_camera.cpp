@@ -6,6 +6,7 @@
 
 #include "ue_wrap/actors/prop.h"
 #include "ue_wrap/core/cached_obj_ref.h"
+#include "ue_wrap/core/call.h"
 #include "ue_wrap/core/component_calls.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/object_index.h"
@@ -123,9 +124,22 @@ bool IsCursed(void* obj) {
 std::wstring KeyOf(void* cam) {
     if (!IsCameraClass(cam)) return std::wstring();
     std::wstring key = prop::GetKeyString(cam);
-    if (key.empty() || key == L"None") return std::wstring();
-    if (key == DefaultKeyOf(cam)) return std::wstring();
-    return key;
+    if (!key.empty() && key != L"None" && key != DefaultKeyOf(cam)) return key;
+    // RAW-588: Kerfur/Kerfus/Kerfur Omega eye cameras are child actors with no own prop key.
+    void* parent = nullptr;
+    if (void* fn = R::FindDispatchFunctionCached(R::ClassOf(cam), L"GetParentActor")) {
+        ParamFrame f(fn);
+        if (f.valid() && Call(cam, f)) parent = f.Get<void*>(L"ReturnValue");
+    }
+    if (parent && R::IsLive(parent)) {
+        const std::wstring pkey = prop::GetKeyString(parent);
+        if (!pkey.empty() && pkey != L"None") {
+            std::wstring k = L"kerf_" + pkey;
+            if (k.size() > 31) k.resize(31);
+            return k;
+        }
+    }
+    return std::wstring();
 }
 
 bool IsCamera(void* obj) { return IsCameraClass(obj) && !KeyOf(obj).empty(); }

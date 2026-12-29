@@ -34,8 +34,12 @@
 #include "coop/interactables/garbage_sync.h"     // open-container glued itemsInside attachments
 #include "coop/interactables/signal_catch_sync.h"
 #include "coop/interactables/signal_sync.h"
+#include "coop/player/chair_seat.h"
 #include "coop/player/hand_item.h"  // hotbar hand-item display axis (connect replay)
 #include "coop/player/sleep_sync.h"
+#include "coop/interactables/cargo_lift_sync.h"
+#include "coop/world/bed_event_gate.h"
+#include "coop/world/world_speed_sync.h"
 #include "coop/session/rig_ready.h"
 #include "coop/voice/voice_chat.h"
 #include "coop/save/join_window_baseline.h"  // the connect edge's removes and position corrections
@@ -51,6 +55,9 @@
 #include "coop/world/basalt_pillar.h"
 #include "coop/world/easter_hunt.h"
 #include "coop/world/level_fixture_sync.h"
+#include "coop/interactables/discbox_sync.h"
+#include "coop/interactables/radar_mods_sync.h"
+#include "coop/world/poster_sync.h"
 #include "coop/world/vending_sync.h"
 #include "coop/world/door_jam_sync.h"
 #include "coop/world/erie_sync.h"
@@ -65,6 +72,14 @@
 #include "coop/world/sky_sync.h"
 #include "coop/interactables/window_sync.h"
 #include "coop/props/prop_food_sync.h"  // every world food's condition again
+#include "coop/props/prop_verb_sync.h"  // B16: prop verb ledger replay
+#include "coop/props/bucket_sync.h"     // B16.4: bucket state replay
+#include "coop/props/fireext_thrust_sync.h"  // B16.4: fire extinguisher state replay
+#include "coop/world/building_sync.h"        // B17.1
+#include "coop/items/link_sync.h"            // B17.2
+#include "coop/world/content_sync.h"         // B17.3
+#include "coop/world/bury_sync.h"            // B17.4
+#include "coop/props/rc_control_sync.h"      // B17.6
 #include "coop/world/plant_sync.h"
 #include "coop/props/prop_drive_host.h"    // HOST: the props a hook drags, streamed while they move
 #include "coop/interactables/verb_lanes.h"  // the interactable lanes on a device's own verbs, at the script gate
@@ -153,6 +168,14 @@ void ConnectReplayForSlot(int slot) {
     coop::oven_progress_sync::QueueConnectBroadcastForSlot(slot);  // each oven's screws out and lid off
     coop::tv_link_sync::QueueConnectBroadcastForSlot(slot);  // each television's last web address
     coop::props::prop_food_sync::QueueConnectBroadcastForSlot(slot);  // every world food's condition again
+    coop::prop_verb_sync::QueueConnectBroadcastForSlot(slot);  // B16: prop verb ledger replay
+    coop::bucket_sync::QueueConnectBroadcastForSlot(slot);     // B16.4: bucket state replay
+    coop::fireext_thrust_sync::QueueConnectBroadcastForSlot(slot);  // B16.4: fireext state replay
+    coop::building_sync::QueueConnectBroadcastForSlot(slot);
+    coop::link_sync::QueueConnectBroadcastForSlot(slot);
+    coop::content_sync::QueueConnectBroadcastForSlot(slot);
+    coop::bury_sync::QueueConnectBroadcastForSlot(slot);
+    coop::rc_control_sync::QueueConnectBroadcastForSlot(slot);
     coop::plant_sync::QueueConnectBroadcastForSlot(slot);  // every plant again
     coop::drive_sync::QueueConnectBroadcastForSlot(slot);  // slot lines
     coop::drive_payload_sync::QueueConnectBroadcastForSlot(slot);  // every drive row that differs from its class default
@@ -171,6 +194,10 @@ void ConnectReplayForSlot(int slot) {
     coop::download_arm_sync::QueueConnectArmForSlot(slot);  // an armed machine's ARM row, after the catch's seed and the dish snapshot
     coop::dish_calib_sync::QueueConnectBroadcastForSlot(slot);  // every dish's precision, the joiner's seed
     coop::sleep_sync::QueueConnectBroadcastForSlot(slot);  // the host's sleeping flag + every peer's rest state that is not awake
+    coop::world_speed_sync::QueueConnectBroadcastForSlot(slot);  // B12.2: non-sleep world dilation
+    coop::bed_event_gate::QueueConnectBroadcastForSlot(slot);    // B12.2: live bedEvent/treehouseSleep
+    coop::chair_seat::QueueConnectBroadcastForSlot(slot);        // B12.4: seated peers on chairs/swings
+    coop::cargo_lift_sync::QueueConnectBroadcastForSlot(slot);   // B12.4: cargo lift platform state
     coop::comp_sync::QueueConnectBroadcastForSlot(slot);  // the refiner's seed (CompState + CompData)
     coop::voice_chat::ReplayPeerStatesToSlot(slot);  // voice mute/disabled states -> joiner
     coop::window_sync::QueueConnectBroadcastForSlot(slot);  // base-window clean (adopt=1)
@@ -219,6 +246,9 @@ void ConnectReplayForSlot(int slot) {
     coop::easter_hunt::QueueConnectBroadcastForSlot(slot);  // the Easter bunny's talk state and flags
     coop::basalt_pillar::QueueConnectBroadcastForSlot(slot);  // every Basalt Pillar's height
     coop::vending_sync::QueueConnectBroadcastForSlot(slot);  // the vending machines' stock
+    coop::discbox_sync::QueueConnectBroadcastForSlot(slot);
+    coop::radar_mods_sync::QueueConnectBroadcastForSlot(slot);
+    coop::poster_sync::QueueConnectBroadcastForSlot(slot);
     coop::door_jam_sync::QueueConnectBroadcastForSlot(slot);  // the jammed doors
     coop::erie_sync::QueueConnectBroadcastForSlot(slot);  // the Erie plushes' paper and pencil
     coop::level_fixture_sync::QueueConnectBroadcastForSlot(slot);  // where the church, the booth, the siren pole and the white door stand

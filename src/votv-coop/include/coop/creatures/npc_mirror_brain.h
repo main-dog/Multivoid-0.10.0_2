@@ -79,6 +79,9 @@ bool SetOwnerToLocalPlayer(void* actor);
 // install fanout, which is also the retry until each piece latches. Game thread.
 void Install();
 
+// Retry deferred SetOwnerToLocalPlayer for mirrors born before localPawn existed (B11.2 / Фаза 4.2).
+void Tick();
+
 // Teardown: say what the watches refused, drop every mark.
 void OnDisconnect();
 

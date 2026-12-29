@@ -30,6 +30,7 @@
 #include "coop/props/prop_drive_stream.h"  // the driven-prop end edge
 #include "coop/props/prop_hold_claim.h"    // the client's receiver of a refused hold
 #include "coop/props/prop_food_sync.h"     // a world food's condition and a client's bite
+#include "coop/props/tool_sync.h"
 #include "coop/props/chip_scrap_sync.h"    // a client's shovel/rake scoop of a trash pile
 #include "coop/creatures/kerfur_color_sync.h"  // custom-colour Kerfur Omega / Kerfus hsv sync
 #include "coop/props/prop_syncer.h"        // the client's answer receiver
@@ -475,6 +476,14 @@ bool HandlePropDriveEvent(net::Session& session,
             break;
         }
         ::coop::walker_state_client::OnState(p);
+        break;
+    }
+    case net::ReliableKind::ToolUseIntent: {
+        if (msg.senderPeerSlot<0 || msg.senderPeerSlot>=net::kMaxPeers ||
+            msg.payloadLen!=sizeof(net::ToolUseIntentPayload)) break;
+        net::ToolUseIntentPayload p{};
+        std::memcpy(&p,msg.payload,sizeof(p));
+        ::coop::tool_sync::OnIntent(session,static_cast<uint8_t>(msg.senderPeerSlot),p);
         break;
     }
     case net::ReliableKind::ChipScrapAsk: {

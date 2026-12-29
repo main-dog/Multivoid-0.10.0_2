@@ -28,4 +28,9 @@ struct Senders {
 };
 bool ReadSenders(Senders& out);
 
+// Remove null, duplicate, or dead/PendingKill entries from activeEvents_senders and clamp
+// activeEvents to the live sender count so a cancelled/destroyed event cannot permanently
+// lock saving or sleeping (RAW-683). Returns true if the gamemode was live.
+bool PruneDeadSenders(int32_t& outPruned, int32_t& outClampedDelta);
+
 }  // namespace ue_wrap::active_events

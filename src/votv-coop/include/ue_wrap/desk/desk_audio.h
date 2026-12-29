@@ -70,4 +70,7 @@ bool ReplayActivate(int compIdx);
 // offsets and UFunctions persist -- they are engine/class-level).
 void ResetCache();
 
+// Diagnostic helper for B14 drill (RAW-403).
+bool DebugVerifyOffsets(int& resolvedCount, int32_t& denyOff, bool& attenuated);
+
 }  // namespace ue_wrap::desk_audio

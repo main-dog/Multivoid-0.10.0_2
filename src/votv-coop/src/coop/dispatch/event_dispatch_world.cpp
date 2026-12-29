@@ -30,6 +30,7 @@
 #include "coop/world/creature_event_relay.h"
 #include "coop/world/weather_badsun.h"
 #include "coop/world/weather_sync.h"
+#include "coop/world/world_speed_sync.h"
 #include "coop/world/area_travel_sync.h"
 
 #include "ue_wrap/core/game_thread.h"
@@ -539,6 +540,21 @@ bool HandleWorldEvent(const net::Session::ReliableMessage& msg) {
         ue_wrap::game_thread::Post([pCopy] {
             ::coop::weather_sync::ApplyFromHost(pCopy);
         });
+        break;
+    }
+    case net::ReliableKind::WorldSpeed: {
+        if (msg.payloadLen != sizeof(net::WorldSpeedPayload)) {
+            UE_LOGW("event_feed: WorldSpeed payload size %zu != %zu",
+                    static_cast<size_t>(msg.payloadLen), sizeof(net::WorldSpeedPayload));
+            break;
+        }
+        net::WorldSpeedPayload wp{};
+        std::memcpy(&wp, msg.payload, sizeof(wp));
+        const uint8_t wslot =
+            (msg.senderPeerSlot >= 0 && msg.senderPeerSlot < net::kMaxPeers)
+                ? static_cast<uint8_t>(msg.senderPeerSlot)
+                : static_cast<uint8_t>(0xFF);
+        coop::world_speed_sync::OnReliable(wp, wslot);
         break;
     }
     case net::ReliableKind::AreaTravelIntent: {

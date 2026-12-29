@@ -42,6 +42,7 @@
 #include "coop/voice/voice_chat.h"
 #include "ui/join_curtain.h"  // instant-world: the short curtain (full-viewport alpha-fade cover)
 #include "coop/session/join_progress.h"
+#include "coop/dev/b03_drill.h"
 #include "coop/dev/perf_probe.h"
 #include "coop/dev/input_focus_probe.h"
 #include "coop/dev/worldless_frames.h"
@@ -195,6 +196,18 @@ void RenderFrameGuarded(const overlay_backend::FrameTarget& t) {
         ui::voice_panel::CommitAbandonedDrag();
         overlay_backend::NewFrame();
         ImGui_ImplWin32_NewFrame();  // sets io.MousePos from the real OS cursor (WM_MOUSEMOVE / GetCursorPos)
+        // RAW-064 / Q-03: lock ImGui's framebuffer scale to the actual backbuffer / swapchain
+        // extent so Vulkan resize and Windows DPI 125–150% do not drift nameplates or hit-testing.
+        {
+            uint32_t fbW = 0, fbH = 0;
+            ImGuiIO& ioScale = ImGui::GetIO();
+            if (overlay_backend::FramebufferExtent(t, fbW, fbH) &&
+                ioScale.DisplaySize.x > 0.f && ioScale.DisplaySize.y > 0.f) {
+                ioScale.DisplayFramebufferScale = ImVec2(
+                    static_cast<float>(fbW) / ioScale.DisplaySize.x,
+                    static_cast<float>(fbH) / ioScale.DisplaySize.y);
+            }
+        }
         // The software cursor only for interactive surfaces; the passive client scoreboard shows
         // none.
         ImGui::GetIO().MouseDrawCursor = CaptureActive();
@@ -241,6 +254,7 @@ void RenderFrameGuarded(const overlay_backend::FrameTarget& t) {
         // unconditionally (it no-ops when inactive) because its fade runs after the loading panel
         // closes at SnapshotComplete.
         coop::join_curtain::Render();
+        coop::dev::b03_drill::RenderTick();
         if (LoadingOpen()) ui::loading_screen::Render();
 
         // Publish "the overlay is capturing typed text" for the hotkey pollers (voice PTT, freecam,

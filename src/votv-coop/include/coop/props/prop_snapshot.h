@@ -48,6 +48,11 @@ void DrainChunk();
 // (reference/mtasa-blue/Server/mods/deathmatch/logic/CStaticFunctionDefinitions.cpp).
 void ExpressIncrementalSpawn(void* actor);
 
+// Send one additive PropSpawn for `actor` (plus its save record) to a single ready slot,
+// without broadcasting to other peers. Used to restore a client's prop after a refused sale.
+// Host-only, game thread.
+bool ExpressPropToSlot(void* actor, int peerSlot);
+
 // Does the express path above actually BROADCAST right now? It returns immediately on a client,
 // so a caller that narrates "broadcasting one PropSpawn each" owes this question first -- one
 // printed that sentence over 3,102 adoptions and broadcast nothing. Reads the same session

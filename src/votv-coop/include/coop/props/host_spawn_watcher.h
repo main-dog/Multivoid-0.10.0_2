@@ -61,9 +61,9 @@ void DrainPendingSpawns(coop::net::Session* session);
 // (IsLiveByIndex over a small bounded set). Game thread (net-pump tick).
 void TickWatchedProps(coop::net::Session* session);
 
-// How many keyed births the pending queue's cap has dropped in this process. The settle drill reads
-// it: with the start-up burst gated off, a drop here is a live burst the cap could not hold.
+// Live queue accounting retained for the settle drill, plus an isolated FIFO check.
 size_t PendingCapDrops();
+bool DebugBirthQueue();
 
 // Clear per-session state: the death-watch list, the pending queue and the session pointer. The
 // POST observer stays registered -- it self-gates on connected() and on not being inside a

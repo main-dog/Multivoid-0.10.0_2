@@ -18,6 +18,8 @@
 #include "ue_wrap/world/world_singleton.h"
 
 #include <atomic>
+#include <cmath>
+#include <cstring>
 #include <cstdint>
 
 namespace coop::weather_blackfog {
@@ -39,6 +41,7 @@ struct Member {
 };
 Member g_gmFog{L"mainGamemode_C", L"blackfog"};  // the held blackFog_C
 Member g_eyes{L"blackFog_C", L"eyes"};           // TArray<AActor*>, the ghosts it spawned
+Member g_clock{L"blackFog_C", L"A"};
 
 bool EnsureMember(Member& m, void* obj) {
     if (m.off >= 0) return true;
@@ -69,18 +72,33 @@ bool ReadHeldFog(void*& gamemode, void*& fog) {
     return true;
 }
 
-// Destroy the ghosts `fog` spawned, then `fog`. The array is read off the actor before it dies.
+void* ClockAddress() {
+    void* gm = nullptr;
+    void* fog = nullptr;
+    if (!ReadHeldFog(gm, fog) || !fog || R::ClassNameOf(fog) != L"blackFog_C" ||
+        !EnsureMember(g_clock, fog)) return nullptr;
+    return static_cast<uint8_t*>(fog) + g_clock.off;
+}
+
+int32_t CopyEyes(void* fog, void** ghosts, int32_t limit) {
+    if (!fog || R::ClassNameOf(fog) != L"blackFog_C" || !ghosts || limit <= 0) return 0;
+    int32_t n = 0;
+    if (EnsureMember(g_eyes, fog)) {
+        struct ArrayHead { void* const* data; int32_t num, max; };
+        const auto& arr = *reinterpret_cast<const ArrayHead*>(static_cast<const uint8_t*>(fog) + g_eyes.off);
+        if (arr.data && arr.num > 0 && arr.num <= arr.max && arr.max <= 4096)
+            for (int32_t i = 0; i < arr.num && n < limit; ++i)
+                if (arr.data[i] && R::IsLive(arr.data[i]) && R::ClassNameOf(arr.data[i]) == L"eyer_C")
+                    ghosts[n++] = arr.data[i];
+    }
+    return n;
+}
+
+// Read the array before destroying anything: a death can modify the list.
 void EndFog(void* fog) {
     constexpr int32_t kMaxGhosts = 32;
     void* ghosts[kMaxGhosts] = {};
-    int32_t n = 0;
-    if (EnsureMember(g_eyes, fog)) {
-        struct ArrayHead { void* const* data; int32_t num; };
-        const auto& arr = *reinterpret_cast<const ArrayHead*>(static_cast<const uint8_t*>(fog) + g_eyes.off);
-        if (arr.data && arr.num > 0 && arr.num <= 4096)
-            for (int32_t i = 0; i < arr.num && n < kMaxGhosts; ++i)
-                if (arr.data[i]) ghosts[n++] = arr.data[i];
-    }
+    const int32_t n = CopyEyes(fog, ghosts, kMaxGhosts);
     int32_t destroyed = 0;
     for (int32_t i = 0; i < n; ++i)
         if (R::IsLive(ghosts[i]) && E::DestroyActor(ghosts[i])) ++destroyed;
@@ -116,6 +134,32 @@ bool HostHasBlackFog() {
     void* gm = nullptr;
     void* fog = nullptr;
     return ReadHeldFog(gm, fog) && fog != nullptr;
+}
+
+bool ReadClock(float& value) {
+    auto* addr = ClockAddress();
+    if (!addr) return false;
+    std::memcpy(&value, addr, sizeof(value));
+    return std::isfinite(value) && value >= 0.f && value <= 180.f;
+}
+
+int SnapshotEyes(void** eyes, int limit) {
+    void* gm = nullptr;
+    void* fog = nullptr;
+    return GT::IsGameThread() && ReadHeldFog(gm, fog) ? CopyEyes(fog, eyes, limit) : 0;
+}
+
+void ApplyClock(float value) {
+    if (!g_isClient.load() || !GT::IsGameThread() || !std::isfinite(value) || value < 0.f || value > 180.f) return;
+    auto* addr = ClockAddress();
+    if (!addr) return;
+    float local{};
+    std::memcpy(&local, addr, sizeof(local));
+    // A ramps from 0 to 1, then the graph changes modes, sets A to 180
+    // and counts down in seconds. Let a fresh mirror cross the threshold
+    // through its own tick once. The next pulse corrects the remaining time.
+    if (local <= 1.f && value > 1.f) value = 1.f;
+    std::memcpy(addr, &value, sizeof(value));
 }
 
 void ApplyFromHost(const coop::net::WeatherStatePayload& payload) {

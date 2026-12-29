@@ -157,14 +157,16 @@ std::string Lower(std::string s) {
 
 
 const RefFn* FindRef(const wchar_t* cls, const wchar_t* fn) {
-    for (const RefFn* r = kRefFns; r->cls; ++r)
-        if (_wcsicmp(r->cls, cls) == 0 && _wcsicmp(r->fn, fn) == 0) return r;
+    // Captures can omit the trailing sentinel. A new watch must report
+    // no-reference without reading the next compiled table as a string.
+    for (const auto& r : kRefFns)
+        if (r.cls && r.fn && _wcsicmp(r.cls, cls) == 0 && _wcsicmp(r.fn, fn) == 0) return &r;
     return nullptr;
 }
 
 const RefAny* FindAny(const wchar_t* fn) {
-    for (const RefAny* r = kRefAny; r->fn; ++r)
-        if (_wcsicmp(r->fn, fn) == 0) return r;
+    for (const auto& r : kRefAny)
+        if (r.fn && _wcsicmp(r.fn, fn) == 0) return &r;
     return nullptr;
 }
 
@@ -353,10 +355,10 @@ void CheckClass(RowState& s) {
         if (!g_red.empty() && g_red == s.key) s.refBody ^= 1;  // the red arm: a reference that cannot match
     }
     if (!cls) {
-        s.outcome = (ref && !ref->path) ? Outcome::KnownGone : Outcome::Unchecked;
+        s.outcome = Outcome::Unchecked;
         // Off the reference build a class not loaded and a class gone cannot be told apart: the detail says both.
-        s.detail = ref && !ref->path ? "absent on the reference build too" : "class not loaded, or absent on this build";
-        s.settled = ref && !ref->path;
+        s.detail = "class not loaded yet; retry when classes change";
+        s.settled = false;
         return;
     }
     const Clock::time_point r0 = Clock::now();

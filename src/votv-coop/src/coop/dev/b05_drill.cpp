@@ -1,6 +1,21 @@
 // coop/dev/b05_drill.cpp -- see coop/dev/b05_drill.h.
 
 #include "coop/dev/b05_drill.h"
+#include "coop/dev/announce_hold.h"
+#include "coop/dev/drill_hand.h"
+#include "ue_wrap/core/trace.h"
+#include "ue_wrap/engine/hit_result.h"
+#include "ue_wrap/core/object_index.h"
+#include "ue_wrap/actors/prop.h"
+#include "ue_wrap/actors/inventory.h"
+#include "ue_wrap/actors/container_inventory.h"
+#include "ue_wrap/actors/prop_processor.h"
+#include "ue_wrap/core/script_gate.h"
+#include "ue_wrap/facts/function_row.h"
+#include "ue_wrap/engine/engine_mainplayer.h"
+#include <map>
+#include <set>
+#include "ue_wrap/core/reflection_props.h"
 
 #include "coop/config/config.h"
 #include "coop/dev/drill_chat.h"
@@ -65,12 +80,22 @@ int Mode() {
         if (v == "5") return 5;
         if (v == "6") return 6;
         if (v == "7") return 7;
+        if (v == "8") return 8;
         return 0;
     }();
     return mode;
 }
 
 uint64_t NowMs() { return ::GetTickCount64(); }
+
+uint64_t slowAt = 0;
+void ReleaseSlowLoad() {
+    if (!slowAt) return;
+    coop::dev::announce_hold::Set(false);
+    E::ExecuteConsoleCommand(L"t.MaxFPS 30");
+    UE_LOGI("[B05-SLOW] released after %llu ms", NowMs() - slowAt);
+    slowAt = 0;
+}
 
 bool ClientSettled() {
     return coop::net_pump::IsWorldSettled() &&
@@ -561,6 +586,7 @@ void TickMode4Host(coop::net::Session& s) {
         if (now - g_m4hAt < 2500) return;
         void* me = PL::Registry::Get().Local();
         const auto spot = coop::shelter_spot::Choose(me);
+
         // Cave rescue/revive must pick a cave spot (not KPP at ~ -64963/-56190 or +35000).
         const float dx = spot.x - (-300.f), dy = spot.y - 0.f;
         g_m4hCaveSpotOk = (spot.kind == coop::shelter_spot::Kind::Bed) && (dx * dx + dy * dy < 30000.f * 30000.f);
@@ -1017,7 +1043,347 @@ void TickMode7Client() {
     g_m7cDone = true;
 }
 
+int VeinValue(void* vein, const wchar_t* name) {
+    int value = -1;
+    const auto off = R::FindPropertyOffset(R::ClassOf(vein), name);
+    if (off >= 0) std::memcpy(&value, static_cast<const uint8_t*>(vein) + off, sizeof(value));
+    return value;
+}
+
+bool MineVein(void* vein, void* me) {
+    ue_wrap::FVector at{}, pos{};
+    if (!E::TryGetActorLocation(vein, at) || !E::TryGetActorLocation(me, pos) ||
+        Dist3(at, pos) > 300.f) return false;
+    at.Z += 35.f;
+    void* fn = R::FindDispatchFunctionCached(R::ClassOf(vein), L"damageByPlayer");
+    const auto before = VeinValue(vein, L"coals");
+    for (int i = 0; i < 25; ++i) {
+        ue_wrap::ParamFrame frame(fn);
+        const auto hits = VeinValue(vein, L"hits");
+        if (!frame.valid() || !frame.Set(L"Player", me) || !frame.Set(L"Damage", 10.f) ||
+            !ue_wrap::hit_result::Write(frame, L"Hit", vein, ue_wrap::prop::GetStaticMesh(vein), at) ||
+            !ue_wrap::Call(vein, frame)) return false;
+        if (!R::IsLive(vein)) break;
+        const int remain = VeinValue(vein, L"coals");
+        UE_LOGI("[B05-MINE] hit %d hits=%d->%d ore=%d->%d", i+1, hits, VeinValue(vein,L"hits"), before, remain);
+        if (remain != before || hits == VeinValue(vein,L"hits")) break;
+    }
+    return true;
+}
+// The game chooses the entrance and enforces event, distance and travel gates.
+void* Portal(bool cave, ue_wrap::FVector& loc) {
+    for (auto obj : R::FindObjectsByClass(L"area_transition_C")) {
+        if (WI::WorldOf(obj) != WI::CurrentWorld()) continue;
+        const auto off = R::FindPropertyOffset(R::ClassOf(obj), L"level");
+        if (off < 0) continue;
+        R::FName level{};
+        std::memcpy(&level, static_cast<const uint8_t*>(obj) + off, sizeof(level));
+        const auto name = R::ToString(level);
+        if (cave ? (_wcsicmp(name.c_str(), L"untitled_1") && name != L"None")
+                 : _wcsicmp(name.c_str(), L"sl_caves")) continue;
+        if (E::TryGetActorLocation(obj, loc)) return obj;
+    }
+    return nullptr;
+}
+
+bool Enter(void* portal, void* player) {
+    ue_wrap::ParamFrame f(R::FindDispatchFunctionCached(R::ClassOf(portal), L"actionName"));
+    wchar_t action[] = L"Enter";
+    R::FString verb{action, 6, 6};
+    return f.valid() && f.Set(L"name", verb) && f.Set(L"player", player) && ue_wrap::Call(portal, f);
+}
+
+namespace OI = ue_wrap::object_index;
+using Props = std::map<std::wstring, void*>;
+Props CaveProps() {
+    Props rows;
+    OI::ForEachClass([](void* ctx, void* cls, void*) {
+        if (!ue_wrap::prop::IsClassDescendantOfProp(cls)) return;
+        OI::ForEachInstance(cls, [](void* ctx, void* obj, int32_t) {
+            if (!R::IsLive(obj) || R::NameStartsWith(R::NameOf(obj), L"Default__") ||
+                WI::WorldOf(obj) != WI::CurrentWorld()) return;
+            const auto key = ue_wrap::prop::GetKeyString(obj);
+            if (!key.empty() && key != L"None") static_cast<Props*>(ctx)->emplace(key, obj);
+        }, ctx);
+    }, &rows);
+    return rows;
+}
+
+int Carried(const std::wstring& cls, const std::wstring& key) {
+    ue_wrap::inventory::PlayerInventory bag;
+    if (!ue_wrap::inventory::ReadAll(bag)) return -1;
+    int n = 0;
+    for (const auto& row : bag.inventory)
+        if (row.className == cls && (key.empty() || row.key == key)) ++n;
+    return n;
+}
+
+bool Approach(const ue_wrap::FVector& at) {
+    auto me = PL::Registry::Get().Local();
+    for (int i = 0; i < 32; ++i) {
+        const float a = i * 0.392699f;
+        const float radius = i < 16 ? 110.f : 170.f;
+        const float x = at.X + std::cos(a)*radius, y = at.Y + std::sin(a)*radius;
+        ue_wrap::trace::Hit floor{};
+        const uint8_t types[]{0,1,3,4,5,6,7};
+        if (!ue_wrap::trace::LineHitForObjects(me, {x,y,at.Z+130.f}, {x,y,at.Z-220.f}, types, 7, nullptr,0,&floor) ||
+            !floor.blocked || floor.normal.Z < .55f) continue;
+        UE_LOGI("[B05-MINE] floor=(%.0f,%.0f,%.0f)", x,y,floor.point.Z);
+        return coop::teleport_client::ApplyLocally({x,y,floor.point.Z+96.f,-35.f,a*57.29578f-180.f,0.f});
+    }
+    UE_LOGW("[B05-MINE] no floor around (%.0f,%.0f,%.0f)", at.X,at.Y,at.Z);
+    return false;
+}
+
+struct MineRun {
+    int stage = 0;
+    int swings = 0;
+    int remaining = -1;
+    std::set<std::wstring> drops;
+    uint64_t since = 0;
+    std::set<std::wstring> original;
+    std::wstring vein, loot, cls;
+    ue_wrap::FVector target{};
+    int count = -1;
+};
+MineRun mine;
+namespace SG = ue_wrap::script_gate;
+UE_FACT_FN(kOverflow, "dev.b05_drill", L"inventoryComponent_C", L"dropOverflowing", Declared);
+void LogVolume(const char* step, void* inv) {
+    namespace CI = ue_wrap::container_inventory;
+    float used = 0, maxVol = 0;
+    if (!inv || !R::IsLive(inv) || !CI::CurrentVolume(inv, used) || !CI::MaxVolume(inv, maxVol)) return;
+    UE_LOGI("[B05-CAP] %s inv=%p cls=%ls used=%.2f max=%.2f", step, inv, R::ClassNameOf(inv).c_str(), used, maxVol);
+}
+void LogBag(const char* step, void* me) {
+    const auto off = R::FindPropertyOffset(R::ClassOf(me), L"inventoryComponent_player");
+    if (off >= 0) LogVolume(step, *reinterpret_cast<void**>(static_cast<uint8_t*>(me) + off));
+}
+SG::Verdict BeforeOverflow(const SG::Call& call) {
+    LogVolume("before", call.object);
+    return SG::Verdict::Run;
+}
+void AfterOverflow(const SG::Call& call) { LogVolume("after", call.object); }
+
+void TickMine(coop::net::Session& s, bool host) {
+    static const bool watching = SG::WatchName(kOverflow, 0x42564350, &BeforeOverflow, &AfterOverflow);
+    (void)watching;
+    static const bool solo = coop::config::ReadEnv("VOTVCOOP_B05_SOLO") == "1";
+    const bool driver = solo || !host;
+    auto& run = mine;
+    const auto now = NowMs();
+    const auto side = host ? "host" : "guest";
+    auto next = [&](int stage) { run.stage = stage; run.since = now; };
+    auto finish = [&](bool ok) {
+        UE_LOGI("[B05-MINE] %s DONE %s stage=%d", side, ok ? "PASS" : "FAIL", run.stage);
+        next(99);
+    };
+    if (run.stage == 99) return;
+    void* me = PL::Registry::Get().Local();
+    if (!me || (host ? !HostSettled(s, false) : !ClientSettled())) { run.since = 0; return; }
+    const bool cave = WI::IsInCavesWorld();
+    if ((run.stage == 2 && !cave) || (run.stage == 8 && cave)) { run.since = 0; return; }
+    if (!run.since) run.since = now;
+    const auto age = now - run.since;
+    ue_wrap::FVector pos{}, gate{};
+    if (!E::TryGetActorLocation(me, pos)) return;
+    if (run.stage == 0 || run.stage == 7) {
+        if (age < 5000) return;
+        if (!driver) { next(2); return; }
+        if (run.stage == 7 && coop::config::ReadEnv("VOTVCOOP_B05_OVERFLOW") == "1") {
+            // The game fills the volume table asynchronously. Travelling too
+            // early can leave even a loaded bag reading zero on both maps.
+            namespace PP = ue_wrap::prop_processor;
+            const int passes = PP::Passes(PP::WorldPropProcessor());
+            if (age >= 90000) {
+                UE_LOGW("[B05-CAP] INVALID no measurable overload before return");
+                finish(false);
+                return;
+            }
+            static uint64_t nextRead = 0;
+            if (passes < 3 || now < nextRead) return;
+            nextRead = now + 1000;
+            const auto off = R::FindPropertyOffset(R::ClassOf(me), L"inventoryComponent_player");
+            if (off < 0) return;
+            auto* bag = *reinterpret_cast<void**>(static_cast<uint8_t*>(me) + off);
+            if (!bag || !R::IsLive(bag)) return;
+            namespace CI = ue_wrap::container_inventory;
+            CI::RederiveShownState(bag);
+            UE_LOGI("[B05-CAP] volume table passes=%d wait=%llu ms", passes, static_cast<unsigned long long>(age));
+            LogBag("recalculated", me);
+            float used = 0, limit = 0;
+            if (!CI::CurrentVolume(bag, used) || !CI::MaxVolume(bag, limit) || used <= limit) return;
+        }
+        if (!Portal(cave, gate) || !coop::teleport_client::ApplyLocally({
+                cave ? -300.f : gate.X, cave ? 40.f : gate.Y + 220.f,
+                cave ? -150.f : gate.Z + 50.f, 0.f, -90.f, 0.f})) { finish(false); return; }
+        next(run.stage == 0 ? 1 : 71);
+    } else if (run.stage == 1 || run.stage == 71) {
+        if (age < 1600) return;
+        LogBag("travel", me);
+        void* portal = Portal(cave, gate);
+        const float d = Dist3(pos, gate);
+        UE_LOGI("[B05-MINE] %s Enter cave=%d dist=%.1f gate=(%.0f,%.0f,%.0f)", side, cave, d, gate.X, gate.Y, gate.Z);
+        if (!portal || d > 1100.f || !Enter(portal, me)) { finish(false); return; }
+        next(cave ? 8 : 2);
+    } else if (run.stage == 2) {
+        if (age < 14000) return;
+        auto rows = CaveProps();
+        UE_LOGI("[B05-MINE] %s sl_caves pos=(%.0f,%.0f,%.0f) props=%zu", side, pos.X, pos.Y, pos.Z, rows.size());
+        for (auto& [key, obj] : rows) {
+            run.original.insert(key);
+        }
+        for (auto& [key, obj] : rows) {
+            if (R::ClassNameOf(obj) != L"prop_ironVein_C") continue;
+            // Place the saved vein on the entrance floor. The rig never creates the ore.
+            if (!E::SetActorLocation(obj, {-180.f, 0.f, -210.f}) ||
+                !E::TryGetActorLocation(obj, run.target)) continue;
+            run.vein = key;
+            run.remaining = VeinValue(obj, L"coals");
+            UE_LOGI("[B05-MINE] staged iron vein key=%ls at=(%.1f,%.1f,%.1f)", key.c_str(), run.target.X,run.target.Y,run.target.Z);
+            break;
+        }
+        if (!driver) {
+            drill_chat::Say("b05 veins ready");
+            next(20);
+            return;
+        }
+        const bool tool = drill_hand::TakeIntoHandNow(L"pickaxe", L"prop_pickaxe_C");
+        UE_LOGI("[B05-MINE] %s pickaxe=%d", side, tool);
+        if (!tool || run.vein.empty()) { finish(false); return; }
+        next(3);
+    } else if (run.stage == 20) {
+        if (age < 500) return;
+        run.since = now;
+        const auto rows = CaveProps();
+        for (auto& [key, obj] : rows) {
+            if (run.original.contains(key)) continue;
+            run.original.insert(key);
+            if (R::ClassNameOf(obj) == L"prop_ironOre_C") run.drops.insert(key);
+            UE_LOGI("[B05-MINE] host new=%ls key=%ls", R::ClassNameOf(obj).c_str(), key.c_str());
+        }
+        std::string key;
+        if (drill_chat::SeenRestOf("b05 picked ", &key)) {
+            run.loot.assign(key.begin(), key.end());
+            const bool gone = !rows.contains(run.loot);
+            auto it = rows.find(run.vein);
+            const int left = it != rows.end() ? VeinValue(it->second, L"coals") : 0;
+            UE_LOGI("[B05-MINE] host picked key=%ls gone=%d ore=%d->%d drops=%zu", run.loot.c_str(), gone, run.remaining, left, run.drops.size());
+            if (!gone || run.drops.size() != 1 || !run.drops.contains(run.loot) || left != run.remaining-1) {
+                finish(false); return;
+            }
+            next(8);
+        }
+    } else if (run.stage == 3) {
+        if (age < (run.swings ? 800u : 1300u) || (!solo && !drill_chat::SeenHas("b05 veins ready"))) return;
+        auto rows = CaveProps();
+        for (auto& [key, obj] : rows) {
+            if (!run.original.contains(key) && R::ClassNameOf(obj) == L"prop_ironOre_C") { next(4); return; }
+        }
+        if (++run.swings > 16) { finish(false); return; }
+        auto vein = rows[run.vein];
+        UE_LOGI("[B05-MINE] %s vein=%ls dist=%.1f", side, run.vein.c_str(), Dist3(pos, run.target));
+        if (!vein || !MineVein(vein, me)) { finish(false); return; }
+        next(solo ? 4 : 3);
+    } else if (run.stage == 4) {
+        if (age < 2500) return;
+        auto rows = CaveProps();
+        for (auto& [key, obj] : rows) {
+            ue_wrap::FVector p{};
+            if (run.original.contains(key) || !E::TryGetActorLocation(obj, p)) continue;
+            auto cls = R::ClassNameOf(obj);
+            UE_LOGI("[B05-MINE] %s new=%ls key=%ls dist=%.1f", side, cls.c_str(), key.c_str(), Dist3(run.target, p));
+            if (run.loot.empty() && Dist3(run.target, p) < 1500.f &&
+                (cls == L"prop_ironOre_C" || cls == L"prop_coal_C" || cls == L"prop_charcoal_C")) {
+                run.loot = key;
+                run.cls = cls;
+                run.count = Carried(cls, {});
+                if (Dist3(pos,p) > 250.f) Approach(p);
+            }
+        }
+        if (run.loot.empty()) { finish(false); return; }
+        next(5);
+    } else if (run.stage == 5) {
+        if (age < 1200) return;
+        auto rows = CaveProps();
+        auto obj = rows[run.loot];
+        bool taken = false;
+        LogBag("pickup", me);
+        const bool called = obj && E::CallMainPlayerAddObjectToInventory(me, obj, taken);
+        LogBag("taken", me);
+        UE_LOGI("[B05-MINE] %s pickup key=%ls called=%d taken=%d before=%d", side, run.loot.c_str(), called, taken, run.count);
+        next(6);
+    } else if (run.stage == 6) {
+        if (age < 3000) return;
+        const auto n = Carried(run.cls, {});
+        const auto same = Carried(run.cls, run.loot);
+        const bool world = CaveProps().contains(run.loot);
+        UE_LOGI("[B05-MINE] %s bag=%d same=%d world=%d", side, n, same, world);
+        if (run.count < 0 || n != run.count + 1 || same != 1 || world) { finish(false); return; }
+        if (!solo) {
+            std::string key;
+            for (auto ch : run.loot) key.push_back(static_cast<char>(ch));
+            drill_chat::Say("b05 picked " + key);
+        }
+        next(7);
+    } else if (run.stage == 8) {
+        if (age < 5000) return;
+        const bool overflow = coop::config::ReadEnv("VOTVCOOP_B05_OVERFLOW") == "1";
+        if (overflow && age < 12500) return;
+        const float d = Portal(false, gate) ? Dist3(pos, gate) : -1.f;
+        const auto n = Carried(run.cls, {});
+        const auto same = Carried(run.cls, run.loot);
+        UE_LOGI("[B05-MINE] %s main pos=(%.1f,%.1f,%.1f) exitDist=%.1f bag=%d same=%d key=%ls", side, pos.X,pos.Y,pos.Z,d,n,same,run.loot.c_str());
+        if (overflow) {
+            int nearby = 0, keyed = 0;
+            struct Count { ue_wrap::FVector gate; int& nearCount; int& sameCount; const std::wstring& key; };
+            Count count{gate, nearby, keyed, run.loot};
+            OI::ForEachInstance(OI::ClassByName(L"prop_ironOre_C"), [](void* data, void* actor, int32_t) {
+                if (R::NameStartsWith(R::NameOf(actor), L"Default__") || WI::WorldOf(actor) != WI::CurrentWorld()) return;
+                auto& c = *static_cast<Count*>(data);
+                ue_wrap::FVector p{};
+                if (!E::TryGetActorLocation(actor, p) || Dist3(p, c.gate) >= 1200.f) return;
+                auto key = ue_wrap::prop::GetKeyString(actor);
+                UE_LOGI("[B05-CAP] ground key=%ls dist=%.1f sleep=%d", key.c_str(), Dist3(p, c.gate), ue_wrap::prop::IsSleeping(actor));
+                ++c.nearCount;
+                if (key == c.key) ++c.sameCount;
+            }, &count);
+            UE_LOGI("[B05-CAP] %s ground=%d same=%d", side, nearby, keyed);
+            if (host && nearby == 2 && keyed == 1) {
+                // Keep a matching world/profile checkpoint after the guest's spill.
+                void* save = ue_wrap::inventory::ResolveSaveSlot();
+                void* fn = save ? R::FindDispatchFunctionCached(R::ClassOf(save), L"save") : nullptr;
+                ue_wrap::ParamFrame frame(fn);
+                const bool saved = fn && frame.valid() && ue_wrap::Call(save, frame);
+                UE_LOGI("[B05-CAP] post-spill save called=%d", int(saved));
+            }
+            finish(d >= 0 && d < 1200 && nearby == 2 && keyed == 1 && (!driver || (n == 1 && same == 0)));
+            return;
+        }
+        finish(d >= 0 && d < 1200 && (!driver || (same == 1 && n == run.count + 1)));
+    }
+}
+
 }  // namespace
+
+void TickLoad(coop::net::Session& session) {
+    if (Mode() != 4 || session.role() != coop::net::Role::Client) return;
+    static const bool slow = coop::config::ReadEnv("VOTVCOOP_B05_SLOW") == "1";
+    if (!slow) return;
+    if (coop::join_progress::CurrentPhase() != coop::join_progress::Phase::LoadingWorld) {
+        ReleaseSlowLoad();
+        return;
+    }
+    static bool started = false;
+    if (!started) {
+        started = true;
+        slowAt = NowMs();
+        coop::dev::announce_hold::Set(true);
+        const bool capped = E::ExecuteConsoleCommand(L"t.MaxFPS 2");
+        UE_LOGI("[B05-SLOW] LoadingWorld hold, cap=%d", capped);
+    }
+    if (slowAt && NowMs() - slowAt >= 35000) ReleaseSlowLoad();
+}
 
 void Tick(coop::net::Session& session) {
     const int mode = Mode();
@@ -1045,10 +1411,14 @@ void Tick(coop::net::Session& session) {
     } else if (mode == 7) {
         if (isHost) TickMode7Host(session);
         else        TickMode7Client();
+    } else if (mode == 8) {
+        TickMine(session, isHost);
     }
 }
 
 void OnDisconnect() {
+    mine = {};
+    ReleaseSlowLoad();
     g_m1h = M1H::WaitInit; g_m1hAt = 0; g_m1hWorld = nullptr; g_m1UnauthOk = false;
     g_m1cLastWorld = nullptr; g_m1cVisits = 0; g_m1cDone = false;
     g_m1cDroneChecks = 0; g_m1cDroneSuppressed = 0;

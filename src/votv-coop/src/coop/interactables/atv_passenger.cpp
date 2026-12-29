@@ -221,7 +221,7 @@ bool LeaveFromUse() {
 bool BoardFromUse(void* atv) {
     coop::net::Session* s = ActiveSession();
     void* player = coop::players::Registry::Get().Local();
-    if (!s || !player || !atv || g_local.seated) return false;
+    if (!s || !player || !AP::HasDeck(atv) || A::GetHealth(atv) <= 0.f || g_local.seated) return false;
     if (Now() < g_debounceUntilMs) return true;   // a press just spent: no second verdict and no deny click
     const bool isHost = s->role() == coop::net::Role::Host;
     if (!isHost && !coop::net_pump::HasAnnouncedWorldReady()) return false;
@@ -375,7 +375,8 @@ void TickLocal(uint64_t now) {
         if (coop::atv_sync::Len(d) > kStrayCm) return LeaveImpl("the player was moved off its seat", /*place*/false, /*notify*/true);
     }
     // The jump key leaves, as the use key does. A key held from before the board is not a press.
-    const bool down = coop::input::input_owner::MayTakeKey(VK_SPACE) && (::GetAsyncKeyState(VK_SPACE) & 0x8000) != 0;
+    const bool down = coop::input::input_owner::IsForeground() &&
+                      !coop::input::input_owner::GameOwnsText() && AP::JumpDown(player);
     const bool pressed = down && !g_local.jumpHeld;
     g_local.jumpHeld = down;
     if (pressed && now - g_local.seatedAtMs >= kJumpGraceMs) LeaveImpl("the jump key", /*place*/true, /*notify*/true);
@@ -463,9 +464,11 @@ void TickPuppets() {
         for (auto& kv : g_atvs) {
             AtvEntry& e = kv.second;
             if (!R::IsLiveByIndex(e.actor, e.idx)) continue;
-            for (int i = 0; i < kSeats; ++i) {
-                const uint8_t who = e.passengerSlot[i];
-                if (who == kFree || who == me || who >= coop::players::kMaxPeers) continue;
+            if (A::GetHealth(e.actor) <= 0.f) continue;
+            for (int i = 0; i <= AP::kDriver; ++i) {
+                const uint8_t who = i == AP::kDriver ? e.occupantSlot : e.passengerSlot[i];
+                if (i == AP::kDriver && who != kFree && !AP::HasDeck(e.actor)) continue;
+                if (who == kFree || who == me || who >= coop::players::kMaxPeers || want[who]) continue;
                 coop::RemotePlayer* rp = reg.Puppet(who);
                 // A ragdolled puppet is attached to its own ragdoll body: the seat waits for it to get up.
                 if (!rp || !rp->valid() || rp->IsRagdollDisplayed() || !R::IsLive(rp->GetActor())) continue;
@@ -473,8 +476,7 @@ void TickPuppets() {
                 want[who] = true;
                 PuppetSeat& ps = g_pup[who];
                 if (ps.seated && ps.key == kv.first && ps.seat == i && ps.actor == actor && AP::IsRiderOf(actor, e.actor)) {
-                    // The pose drive moved the body in the world this frame; the seat is its relative place.
-                    AP::MoveRider(actor, e.actor, i);
+                    // Attachment follows the local rig even between network updates.
                     continue;
                 }
                 if (!AP::SeatRider(actor, e.actor, i, /*local*/false)) {

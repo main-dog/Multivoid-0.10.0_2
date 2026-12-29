@@ -86,6 +86,12 @@ void RenderDrawData(const FrameTarget& t) {
     if (g_ops) g_ops->render(t);
 }
 
+bool FramebufferExtent(const FrameTarget& t, uint32_t& outW, uint32_t& outH) {
+    outW = 0;
+    outH = 0;
+    return g_ops && g_ops->framebufferExtent && g_ops->framebufferExtent(t, outW, outH);
+}
+
 // The resize pair is the DX resize bracket's mechanism: a half without one leaves it null. The
 // backend is the one of the seam that fired, not the last selected one.
 void OnResizeRelease(Rhi rhi) {

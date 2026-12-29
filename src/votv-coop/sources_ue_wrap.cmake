@@ -103,6 +103,7 @@ set(VOTVCOOP_SOURCES_UE_WRAP_2
     src/ue_wrap/devices/atv_passenger.cpp
     src/ue_wrap/devices/atv_condition.cpp
     src/ue_wrap/devices/atv_parts.cpp
+    src/ue_wrap/devices/cargo_lift.cpp
     src/ue_wrap/devices/drone.cpp
     src/ue_wrap/devices/drone_console.cpp
     src/ue_wrap/devices/windturbine.cpp
@@ -148,6 +149,7 @@ set(VOTVCOOP_SOURCES_UE_WRAP_2
     src/ue_wrap/engine/engine_physics.cpp
     src/ue_wrap/engine/world_identity.cpp
     src/ue_wrap/engine/engine_nav.cpp
+    src/ue_wrap/engine/particle_collision.cpp
     src/ue_wrap/engine/engine_widget.cpp
     src/ue_wrap/engine/umg_build.cpp
     src/ue_wrap/engine/save_browser.cpp

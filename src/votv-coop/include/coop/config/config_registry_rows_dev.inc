@@ -33,7 +33,7 @@ CFG_FLAG(desk_diag, "desk_diag", "dev", false, "VOTVCOOP_DESK_DIAG",
     "servers' upgrades), to diff host against client. The env twin arms both peers for one run.")
 CFG_INT(desk_diag_ms, "desk_diag_ms", "dev", 1000, 100, 60000, nullptr,
     "Interval in milliseconds for the desk_diag log.")
-CFG_INT(vitals_keepalive_sec, "vitals_keepalive_sec", "dev", 0, 0, 86400, nullptr,
+CFG_INT(vitals_keepalive_sec, "vitals_keepalive_sec", "dev", 0, 0, 86400, "VOTVCOOP_VITALS_KEEPALIVE_SEC",
     "Reset player vitals every N seconds (0 = off; long unattended test runs).")
 // The drills of a session's join, rejoin and leave: their own file, one concept, included as
 // _dev_port.inc and _dev_boundary.inc are.
@@ -227,6 +227,10 @@ CFG_FLAG(chat_no_retain, "chat_no_retain", "dev", false, "VOTVCOOP_CHAT_NO_RETAI
     "Developer: never keep a chat line in history (the chat drill's history red).")
 CFG_FLAG(chat_seed_suppress, "chat_seed_suppress", "dev", false, "VOTVCOOP_CHAT_SEED_SUPPRESS",
     "Developer: send a joiner no chat history (the seed red).")
+CFG_FLAG(kind_width_drill, "kind_width_drill", "dev", false, "VOTVCOOP_KIND_WIDTH_DRILL",
+    "Developer: send empty 255/256 census samples once. Enable on both peers with traffic_census.")
+CFG_FLAG(traffic_census, "traffic_census", "dev", false, "VOTVCOOP_TRAFFIC_CENSUS",
+    "Developer: log inbound packets and bytes by stream and reliable kind every ten seconds.")
 CFG_FLAG(wire_census, "wire_census", "dev", false, "VOTVCOOP_WIRE_CENSUS",
     "Developer: log the wire census every second (the wirewindow probe).")
 CFG_FLAG(ban_drill, "ban_drill", "dev", false, "VOTVCOOP_BAN_DRILL",

@@ -118,6 +118,8 @@ std::wstring GetActorSaveKeyString(void* obj);
 // it is loaded. Game thread.
 enum class KeyField : uint8_t { None, Prop, ActorSave };
 KeyField KeyFieldOf(void* cls);
+// Only trashBitsPile stores its wire identity here instead of a setKey verb.
+bool SetDispenserKey(void* obj, reflection::FName key);
 
 // The key in that field, {0,0} (None) for KeyField::None. A field read that never dispatches, so a
 // script-gate callback on getKey may call it. The caller has established that `obj` is live and of a

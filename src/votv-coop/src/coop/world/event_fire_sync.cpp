@@ -387,7 +387,7 @@ ReplayStep TryReplay(const PendingFire& pf) {
     // Dedupe applies to one-shot scheduled rows only (the game's own passEvents semantics);
     // specials (graffiti, pranks the menu re-fires) are repeatable by design.
     if (pf.kind == FireKind::RunEvent) {
-        if (g_replayed.count(pf.name)) {
+        if (g_replayed.count(ReplayKey(pf.name))) {
             UE_LOGI("event_fire: '%s' already replayed this session -- skipping", pf.name.c_str());
             return ReplayStep::Done;
         }
@@ -410,7 +410,7 @@ ReplayStep TryReplay(const PendingFire& pf) {
     // dispatch (a frame or call failure is loud and must not eat the row).
     if (NativeFire(pf.kind, w, L"None")) {
         g_replays.fetch_add(1, std::memory_order_relaxed);
-        if (pf.kind == FireKind::RunEvent) g_replayed.insert(pf.name);
+        if (pf.kind == FireKind::RunEvent) g_replayed.insert(ReplayKey(pf.name));
     }
     return ReplayStep::Done;
 }
@@ -647,7 +647,7 @@ void OnReliable(const coop::net::EventFirePayload& payload) {
     // duplicate-free queue keeps the cap honest).
     if (kind == FireKind::RunEvent) {
         for (const auto& q : g_pending)
-            if (q.kind == kind && q.name == name) return;
+            if (q.kind == kind && ReplayKey(q.name) == ReplayKey(name)) return;
     }
     if (g_pending.size() >= kMaxPending) {
         UE_LOGW("event_fire: pending replay queue full (%zu) -- dropping '%s'",
@@ -685,7 +685,7 @@ void ReplayInFlightRow(const std::string& rowName) {
     // landed in the pre-world window), upgrade it in place: two entries would double-dispatch,
     // and the plain copy alone could history-skip the in-flight replay.
     for (auto& q : g_pending) {
-        if (q.kind == FireKind::RunEvent && q.name == rowName) {
+        if (q.kind == FireKind::RunEvent && ReplayKey(q.name) == ReplayKey(rowName)) {
             q.activeOverride = true;
             UE_LOGI("event_fire: in-flight '%s' already queued -- upgraded to active-override",
                     rowName.c_str());

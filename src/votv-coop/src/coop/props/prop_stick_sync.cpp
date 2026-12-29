@@ -6,6 +6,9 @@
 #include "coop/element/prop.h"
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
+#include "coop/net/net_clock.h"
+#include "coop/element/registry.h"
+#include "coop/element/quiescence_drain.h"
 #include "coop/player/local_streams.h"  // CurrentHoldGen, the hold a stick ends
 #include "coop/props/bracket_position_wait.h"  // KeepIfWaiting: a stick for a spawn that waits for the bracket's end
 #include "coop/props/prop_drive_host.h"  // OverrideClientSyncer: a replay that writes the copy ends a client's row on it
@@ -20,6 +23,7 @@
 #include "ue_wrap/core/game_thread.h"
 #include "ue_wrap/core/hot_path_guard.h"
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/core/latent_resume.h"
 #include "ue_wrap/core/object_index.h"
 #include "ue_wrap/actors/prop.h"
 #include "ue_wrap/core/reflection.h"
@@ -79,12 +83,8 @@ int32_t g_compPropOff    = -1;       // comp_wallAttachable_C::prop (Aprop_C*) f
 // Only the raw fallback writes the flags and applies the simulate recompute
 // (SetSimulatePhysics(NOT(static||frozen||sleep))) directly.
 
-// The commit's ubergraph entry: offset 45 in ExecuteUbergraph_comp_wallAttachable, from
-// the kismet bytecode. The byte offset is part of the cooked BP the same way the keypad
-// and door entry constants are; a game update that recooks the BP shifts it, and the
-// install log prints it so a silent no-fire is diagnosable.
-constexpr int32_t kStickCommitEntry = 45;
-
+// Resolve the 0.5 s delay in sticking, distinct from the later 0.1 s timer and dest.
+int32_t g_stickCommitEntry = -1;
 constexpr int kTagUnstick = 0x554E5354;  // 'UNST'
 
 // Inside ReplayUnstick: the copy's own unstick is this peer taking another's outcome, and is not
@@ -180,7 +180,7 @@ void OnCompUbergraphPost(void* self, void* /*function*/, void* params) {
     if (!self || !params || g_entryParamOff < 0 || g_compPropOff < 0) return;
     const int32_t entry =
         *reinterpret_cast<const int32_t*>(reinterpret_cast<uint8_t*>(params) + g_entryParamOff);
-    if (entry != kStickCommitEntry) return;
+    if (entry != g_stickCommitEntry) return;
     void* prop = *reinterpret_cast<void* const*>(
         reinterpret_cast<uint8_t*>(self) + g_compPropOff);
     if (!prop) return;
@@ -242,6 +242,12 @@ void DisableUnstickHalf() {
 void InstallStickHalf() {
     const ue_wrap::facts::Resolved uber = ue_wrap::facts::ResolveOn(kRowCompUbergraph, g_compClass);
     g_uberFn = uber.Fn();
+    g_stickCommitEntry = ue_wrap::LatentResume(g_uberFn, 0.5f, 2118967630);
+    if (g_stickCommitEntry < 0) {
+        UE_LOGE("prop_stick_sync: sticking Delay(0.5) resume not uniquely identified, stick disabled");
+        DisableStickHalf();
+        return;
+    }
     g_entryParamOff = g_uberFn ? R::FindParamOffset(g_uberFn, L"EntryPoint") : -1;
     g_forceStickFn = R::FindFunction(g_compClass, L"forceStick");
     g_skipHoldingOff = g_forceStickFn ? R::FindParamOffset(g_forceStickFn, L"skipHolding") : -1;
@@ -270,7 +276,7 @@ void InstallStickHalf() {
     }
     g_stickInstalled.store(true, std::memory_order_release);
     UE_LOGI("prop_stick_sync: stick half installed (commit entry %d, entryOff=%d, comp.prop@%d, skipHoldingOff=%d)",
-            kStickCommitEntry, g_entryParamOff, g_compPropOff, g_skipHoldingOff);
+            g_stickCommitEntry, g_entryParamOff, g_compPropOff, g_skipHoldingOff);
 }
 
 void InstallUnstickHalf() {
@@ -355,6 +361,37 @@ bool ReplayStick(void* prop, void* comp, uint8_t flags, const std::wstring& keyW
     return false;
 }
 
+// PropSnapPos and PropStickState share the ordered default lane. The host's receipt
+// follows every pre-edit pose. A newer edit replaces the previous one, so a late
+// receipt cannot retire the next edit. A missing receipt must not block convergence.
+struct LocalEdit {
+    ue_wrap::CachedObjRef actor;
+    uint64_t expires;
+    uint8_t seq;
+};
+std::unordered_map<void*, LocalEdit> g_edits;
+uint8_t g_seq = 0;
+
+void SendEdit(coop::net::Session* s, void* prop, coop::net::PropStickStatePayload& p) {
+    if (s->role() == coop::net::Role::Client) {
+        if (!++g_seq) ++g_seq;
+        p.stickSeq = g_seq;
+    }
+    if (!s->SendReliable(coop::net::ReliableKind::PropStickState, &p, sizeof(p)) || !p.stickSeq) return;
+    LocalEdit& edit = g_edits[prop];
+    edit.actor.Set(prop);
+    edit.expires = coop::net::NowMs() + 5000;
+    edit.seq = p.stickSeq;
+}
+
+void ConfirmEdit(void* prop, const coop::net::PropStickStatePayload& p, uint8_t sender) {
+    auto* s = LoadSession();
+    if (!s || !sender || !p.stickSeq || s->role() != coop::net::Role::Host) return;
+    const bool stuck = ue_wrap::prop::IsFrozen(prop) || ue_wrap::prop::IsStatic(prop);
+    if (stuck != (p.flags != 0)) return;
+    s->SendReliableToSlot(sender, coop::net::ReliableKind::PropStickState, &p, sizeof(p));
+}
+
 void BroadcastStick(coop::net::Session* s, void* prop, bool frozen, bool statiq) {
     coop::net::PropStickStatePayload p{};
     std::wstring keyW;
@@ -368,7 +405,7 @@ void BroadcastStick(coop::net::Session* s, void* prop, bool frozen, bool statiq)
     // runs after this pass); 0 closes nothing.
     p.holdGen = (coop::local_streams::LastHeldActor() == prop) ? coop::local_streams::CurrentHoldGen()
                                                                 : uint16_t{0};
-    s->SendReliable(coop::net::ReliableKind::PropStickState, &p, sizeof(p));
+    SendEdit(s, prop, p);
     UE_LOGI("prop_stick_sync: broadcast STICK key='%ls' eid=%u flags=%u pose=(%.0f,%.0f,%.0f)",
             keyW.c_str(), p.elementId, p.flags, p.locX, p.locY, p.locZ);
 }
@@ -377,7 +414,7 @@ void BroadcastUnstick(coop::net::Session* s, void* prop) {
     coop::net::PropStickStatePayload p{};
     std::wstring keyW;
     if (!FillFreedProp(p, prop, keyW)) return;
-    s->SendReliable(coop::net::ReliableKind::PropStickState, &p, sizeof(p));
+    SendEdit(s, prop, p);
     UE_LOGI("prop_stick_sync: broadcast UNSTICK key='%ls' eid=%u pose=(%.0f,%.0f,%.0f) angVel=(%.0f,%.0f,%.0f) deg/s",
             keyW.c_str(), p.elementId, p.locX, p.locY, p.locZ, p.angVelX, p.angVelY, p.angVelZ);
 }
@@ -442,7 +479,19 @@ void Install(coop::net::Session* session) {
     InstallHalves();
 }
 
+bool AwaitingHostReceipt(void* actor) {
+    const auto it = g_edits.find(actor);
+    return it != g_edits.end() && it->second.actor.Get() == actor && coop::net::NowMs() < it->second.expires;
+}
+
 void Tick() {
+    if (!g_edits.empty()) {
+        const auto now = coop::net::NowMs();
+        for (auto it = g_edits.begin(); it != g_edits.end();) {
+            if (now >= it->second.expires || !it->second.actor.Alive()) it = g_edits.erase(it);
+            else ++it;
+        }
+    }
     // Drain every record since the last pass. Game thread; MUST run before local_streams' release
     // edge in the pump pass (header note on the stick-before-release ordering).
     Pending ready[kMaxPending];
@@ -480,7 +529,8 @@ void OnStickState(const coop::net::PropStickStatePayload& payload, uint8_t sende
     // first, and a pose of it still in flight starts nothing here. An unstick carries 0 and closes
     // nothing.
     UE_ASSERT_GAME_THREAD("prop_stick_sync::OnStickState");
-    coop::remote_prop::CloseHold(senderPeerSlot, payload.holdGen);
+    const bool receipt = !senderPeerSlot && payload.stickSeq;
+    if (!receipt) coop::remote_prop::CloseHold(senderPeerSlot, payload.holdGen);
     const bool pried = (payload.flags & coop::net::kPropStickPried) != 0;
     const bool unstick = payload.flags == 0;
     const std::wstring keyW = coop::remote_prop::KeyToWString(payload.key);
@@ -494,6 +544,17 @@ void OnStickState(const coop::net::PropStickStatePayload& payload, uint8_t sende
             void* a = el->GetActor();
             if (a && R::IsLiveByIndex(a, el->GetInternalIdx())) prop = a;
         }
+    }
+    if (receipt) {
+        const auto it = g_edits.find(prop);
+        if (it != g_edits.end() && it->second.seq == payload.stickSeq && it->second.actor.Get() == prop) {
+            const auto eid = coop::element::Registry::Get().EidForActor(prop);
+            if (eid && eid != coop::element::kInvalidId)
+                coop::element::quiescence_drain::SupersedePosCorrection(eid, "host confirmed wall edit");
+            UE_LOGI("prop_stick_sync: host confirmed key='%ls' seq=%u", keyW.c_str(), payload.stickSeq);
+            g_edits.erase(it);
+        }
+        return;
     }
     // The prop's spawn waits for the snapshot bracket's end: the newest stick state is kept for the bind. The relay
     // to the other clients ran before this function.
@@ -543,6 +604,7 @@ void OnStickState(const coop::net::PropStickStatePayload& payload, uint8_t sende
     coop::prop_drive_host::OverrideClientSyncer(prop, unstick ? "unstick replay" : "stick replay");
     if (unstick) {
         ApplyUnstick(prop, payload, keyW, senderPeerSlot);
+        ConfirmEdit(prop, payload, senderPeerSlot);
         return;
     }
     // 1. Stop any kinematic drive on it (the sticking peer was holding it, so its PropPose stream
@@ -563,6 +625,7 @@ void OnStickState(const coop::net::PropStickStatePayload& payload, uint8_t sende
     if (ReplayStick(prop, comp, payload.flags, keyW))
         UE_LOGI("prop_stick_sync: STICK applied key='%ls' eid=%u (SP replay, slot %u)",
                 keyW.c_str(), payload.elementId, senderPeerSlot);
+    ConfirmEdit(prop, payload, senderPeerSlot);
 }
 
 void ConvergeStuck(void* actor, uint8_t physFlags) {
@@ -612,6 +675,7 @@ bool ReplayUnstick(void* actor) {
 }
 
 void OnDisconnect() {
+    g_edits.clear();
     g_onDemandTried = false;
     std::lock_guard<std::mutex> lk(g_pendingMutex);
     g_pendingCount = 0;

@@ -73,5 +73,6 @@ void RestoreSlots();
 // The Vulkan backend's ensureTarget and render ops.
 void EnsureTarget(const FrameTarget& t);
 void Render(const FrameTarget& t);
+bool FramebufferExtent(const FrameTarget& t, uint32_t& outW, uint32_t& outH);
 
 }  // namespace ui::overlay_backend::vk

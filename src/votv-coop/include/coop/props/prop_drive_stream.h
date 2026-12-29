@@ -29,6 +29,10 @@ struct PropDriveRow;
 
 namespace coop::prop_drive_stream {
 
+// Host-only hint in PropDriveEndPayload::_pad[0]. Zero keeps ordinary drive semantics.
+inline constexpr uint8_t kLiftResting = 1;
+inline constexpr uint8_t kLiftDisabled = 2;
+
 // Per game tick, both roles: a client drains what arrived and parks and drives each prop; both roles
 // advance every live drive (a gap freezes at the last pose), the host's being the copies FeedAdmitted
 // parked. Nothing to drain on the host.
@@ -57,6 +61,9 @@ void CloseGen(uint32_t eid, uint8_t gen);
 // True while this stream has `actor` parked: its pose is the host's stream's, so a converge that
 // would move it or re-run its init() leaves it alone, as it leaves a held prop. Game thread.
 bool IsParked(void* actor);
+
+// A hand can grab and release a prop before the post-lift check runs.
+void CancelLanding(void* actor);
 
 // True when a join-window correction read under drive context (gen, open) is older than what this
 // copy holds of that prop's drive: a live drive row of a newer generation, or else the END pose

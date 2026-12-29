@@ -2,6 +2,7 @@
 
 #include "coop/voice/voice_chat.h"
 
+#include "coop/input/input_owner.h"  // GameOwnsText -- no mute toggle while typing in terminal/notebook
 #include "ui/input_focus.h"  // IsOurWindowForeground -- the cross-process key gate
 #include "coop/net/session.h"
 #include "coop/permissions/permission_host.h"
@@ -14,6 +15,7 @@
 #include "coop/config/config.h"
 
 #include "ue_wrap/engine/engine.h"
+#include "ue_wrap/engine/world_identity.h"
 #include "ue_wrap/core/log.h"
 
 #include <Windows.h>
@@ -209,6 +211,7 @@ void SubscribeRows() {
     CFG::Subscribe(::coop::config_registry::rows::voice_mode, &OnVoiceDeviceRowChanged);
     CFG::Subscribe(::coop::config_registry::rows::voice_mic_device, &OnVoiceDeviceRowChanged);
     CFG::Subscribe(::coop::config_registry::rows::voice_output_device, &OnVoiceDeviceRowChanged);
+    CFG::Subscribe(::coop::config_registry::rows::voice_ptt_key, &OnVoiceDeviceRowChanged);
     CFG::Subscribe(::coop::config_registry::rows::voice_threshold_db, &OnVoiceThresholdRowChanged);
     CFG::Subscribe(::coop::config_registry::rows::voice_mic_gain_db, &OnVoiceGainRowChanged);
     CFG::Subscribe(::coop::config_registry::rows::voice_volume, &OnVoiceVolumeRowChanged);
@@ -295,6 +298,7 @@ void Tick() {
     if (g_muteVk != 0) {
         const bool down = ui::input_focus::IsOurWindowForeground() &&
                           !ui::input_focus::IsOverlayCapturingText() &&
+                          !coop::input::input_owner::GameOwnsText() &&
                           (GetAsyncKeyState(g_muteVk) & 0x8000) != 0;
         if (down && !g_muteKeyWasDown) g_capture.SetMuted(!g_capture.Muted());
         g_muteKeyWasDown = down;
@@ -347,18 +351,28 @@ void Tick() {
         ue_wrap::FVector p{};   // unread: the listener keeps its last position and yaw
         ue_wrap::FRotator r{};
         if (local && ue_wrap::engine::TryGetActorLocation(local, p) && ue_wrap::engine::TryGetActorRotation(local, r)) {
+            void* const localWorld = ue_wrap::world_identity::WorldOf(local);
             g_playback.SetListener(p.X, p.Y, p.Z, r.Yaw);
             if (g_loopback && localSlot != coop::players::kPeerIdUnknown)
                 g_playback.SetSpeaker(localSlot, p.X, p.Y, p.Z, true);
-        }
-        // Speakers = the peer puppets' heads.
-        for (int slot = 0; slot < coop::net::kMaxPeers; ++slot) {
-            if (slot == localSlot) continue;
-            coop::RemotePlayer* rp = reg.Puppet(static_cast<uint8_t>(slot));
-            if (rp && rp->GetActor()) {
-                ue_wrap::FVector hp{};   // unread: the speaker keeps its last position
-                if (rp->TryGetHeadPosition(hp)) g_playback.SetSpeaker(slot, hp.X, hp.Y, hp.Z, true);
-            } else {
+            // Speakers = the peer puppets' heads (only when in the listener's world).
+            for (int slot = 0; slot < coop::net::kMaxPeers; ++slot) {
+                if (slot == localSlot) continue;
+                coop::RemotePlayer* rp = reg.Puppet(static_cast<uint8_t>(slot));
+                void* const actor = (rp && rp->valid()) ? rp->GetActor() : nullptr;
+                const bool sameWorld = actor && localWorld &&
+                                       ue_wrap::world_identity::WorldOf(actor) == localWorld;
+                ue_wrap::FVector hp{};
+                if (sameWorld && rp->TryGetHeadPosition(hp))
+                    g_playback.SetSpeaker(slot, hp.X, hp.Y, hp.Z, true);
+                else
+                    g_playback.SetSpeaker(slot, 0, 0, 0, false);
+            }
+        } else {
+            // Listener has no valid body in this world yet (travel/menu): clear all remote
+            // speaker validity so no stale coordinate survives across worlds.
+            for (int slot = 0; slot < coop::net::kMaxPeers; ++slot) {
+                if (slot == localSlot) continue;
                 g_playback.SetSpeaker(slot, 0, 0, 0, false);
             }
         }
@@ -483,5 +497,14 @@ void SetSlotVolume(int slot, float v) { g_playback.SetSlotVolume(slot, v); }
 float SlotVolume(int slot) { return g_playback.SlotVolume(slot); }
 void SetThresholdDb(float db) { g_capture.SetThresholdDb(db); }
 void SetGainDb(float db) { g_capture.SetGainDb(db); }
+
+bool DebugGetSlotAudio(int slot, bool& posValid, float& gainL, float& gainR) {
+    g_playback.DebugLastGains(slot, posValid, gainL, gainR);
+    return true;
+}
+
+void DebugForceSpeakerPos(int slot, float x, float y, float z, bool valid) {
+    g_playback.SetSpeaker(slot, x, y, z, valid);
+}
 
 }  // namespace coop::voice_chat

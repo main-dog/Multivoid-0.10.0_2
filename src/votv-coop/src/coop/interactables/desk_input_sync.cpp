@@ -5,8 +5,10 @@
 #include "coop/interactables/desk_snd_fx.h"
 #include "coop/net/session.h"
 
+#include "ue_wrap/core/script_gate.h"
 #include "ue_wrap/desk/console_desk.h"
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/facts/function_row.h"
 
 #include <atomic>
 #include <chrono>
@@ -24,11 +26,31 @@ std::atomic<coop::net::Session*> g_session{nullptr};
 
 constexpr auto kPoll = std::chrono::milliseconds(250);
 Clock::time_point g_nextPoll{};
+// RAW-524 (#138): watch addFilterParam so dial speed changes ship immediately without 250 ms lag.
+UE_FACT_FN(kRowAddFilterParam, "desk_input_sync", L"analogDScreenTest_C", L"addFilterParam", Declared);
+constexpr int kTagAddFilter = 0x4449414C;  // 'DIAL'
+bool g_dialWatched = false;
+Clock::time_point g_frDialUntil{};
+Clock::time_point g_poDialUntil{};
+void PollOnce(coop::net::Session* s);
+void OnAddFilterParamPost(const ue_wrap::script_gate::Call&);
 
 // The per-field poll baseline. Primed on first sight / adopt / every wire
 // apply (field-granular) -- a wire-caused change never reads as a local edge.
 CD::Scalars g_baseline;
 bool g_primed = false;
+
+void OnAddFilterParamPost(const ue_wrap::script_gate::Call&) {
+    auto* s = g_session.load(std::memory_order_acquire);
+    if (!s || !s->connected() || !CD::EnsureResolved() || !CD::Instance()) return;
+    CD::Scalars cur;
+    if (CD::ReadScalars(cur)) {
+        const auto until = Clock::now() + std::chrono::milliseconds(600);
+        if (!g_primed || cur.dlFrFilterSpeed != g_baseline.dlFrFilterSpeed) g_frDialUntil = until;
+        if (!g_primed || cur.dlPoFilterSpeed != g_baseline.dlPoFilterSpeed) g_poDialUntil = until;
+    }
+    PollOnce(s);
+}
 
 // HOST: the slot whose ping FSM is currently running (0 = the host itself,
 // 0xFF = none). The wire delta is bookkeeping only -- rising arms this attribution
@@ -43,6 +65,9 @@ uint8_t g_pingSetterSlot = 0xFF;
 // next rising edge, and the run is that client's until the falling edge.
 uint8_t g_nextPrimedSlot = 0xFF;
 uint8_t g_primedRunSlot = 0xFF;
+// Per-slot latch set when a pinger ragdolls/dies mid-ping so ReconcileDeskFsmHold does not
+// re-assert the desk lock for the same running ping; cleared when coordIsPing drops or restarts.
+bool g_pingHoldSuppressed[coop::net::kMaxPeers]{};
 
 bool g_scanWidgetWarned = false;  // log-once for the spawnDirs null-guard
 
@@ -53,6 +78,8 @@ bool g_visPending = false;
 bool g_visPendingValue = false;
 bool g_visDeferWarned = false;
 bool g_remapPending = false;  // the join adopt's updRemap repaint, owed until the widget is live
+bool g_capLabelPending = false;  // RAW-350/521/580: owed cap-level label repaint
+bool g_capLabelPrimed = false;
 
 void SendDelta(coop::net::Session* s, DeskInputField field,
                float fv, int32_t iv, bool bv) {
@@ -136,6 +163,8 @@ bool ApplyField(const coop::net::DeskInputPayload& p, CD::Scalars& sc) {
     if (static_cast<DeskInputField>(p.field) == DeskInputField::VisualizerMode &&
         !ApplyVisualizerModeOrDefer(p.boolVal != 0))
         return false;
+    if (static_cast<DeskInputField>(p.field) == DeskInputField::CompMaxLevel)
+        RepaintCompMaxLevelOrDefer();
     return true;
 }
 
@@ -180,12 +209,18 @@ void PollOnce(coop::net::Session* s) {
                 if (g_nextPrimedSlot != 0xFF) {
                     g_primedRunSlot = g_nextPrimedSlot;
                     g_nextPrimedSlot = 0xFF;
+                    if (g_primedRunSlot < coop::net::kMaxPeers)
+                        g_pingHoldSuppressed[g_primedRunSlot] = false;
                 } else {
                     g_pingSetterSlot = 0;
+                    g_pingHoldSuppressed[0] = false;
                 }
             } else if (g_primedRunSlot != 0xFF) {
+                if (g_primedRunSlot < coop::net::kMaxPeers)
+                    g_pingHoldSuppressed[g_primedRunSlot] = false;
                 g_primedRunSlot = 0xFF;  // the verdict's run ended
             } else if (g_pingSetterSlot == 0) {
+                g_pingHoldSuppressed[0] = false;
                 g_pingSetterSlot = 0xFF;  // its FSM ended
             }
         }
@@ -217,6 +252,10 @@ void PollOnce(coop::net::Session* s) {
 
 void Install(coop::net::Session* session) {
     g_session.store(session, std::memory_order_release);
+    if (!g_dialWatched) {
+        g_dialWatched = true;
+        ue_wrap::script_gate::WatchName(kRowAddFilterParam, kTagAddFilter, nullptr, &OnAddFilterParamPost);
+    }
 }
 
 void Tick() {
@@ -238,6 +277,14 @@ void Tick() {
     if (g_remapPending && CD::RepaintRemap()) {
         g_remapPending = false;
         UE_LOGI("desk_input: deferred remap repaint done (screen widget live)");
+    }
+    if (!g_capLabelPrimed) {
+        g_capLabelPrimed = true;
+        g_capLabelPending = true;
+    }
+    if (g_capLabelPending && CD::RepaintCompMaxLevelLabel()) {
+        g_capLabelPending = false;
+        UE_LOGI("desk_input: refiner cap-level label repainted");
     }
     if (!s->connected()) {
         // Keep the baseline current while unwired so a (re)connect never
@@ -269,6 +316,8 @@ void OnDeskInput(const coop::net::DeskInputPayload& wire, uint8_t senderSlot) {
     // desk-claim deny.
     if (static_cast<DeskInputField>(p.field) == DeskInputField::CoordIsPing) {
         if (s->role() == coop::net::Role::Host) {
+            if (senderSlot < coop::net::kMaxPeers)
+                g_pingHoldSuppressed[senderSlot] = false;
             if (p.boolVal) g_pingSetterSlot = senderSlot;
             else if (g_pingSetterSlot == senderSlot) g_pingSetterSlot = 0xFF;
         }
@@ -314,6 +363,25 @@ bool RepaintRemapOrDefer() {
     return false;
 }
 
+bool RepaintCompMaxLevelOrDefer() {
+    if (CD::RepaintCompMaxLevelLabel()) {
+        g_capLabelPending = false;
+        return true;
+    }
+    g_capLabelPending = true;
+    return false;
+}
+
+bool LocalDialTurning(bool isFreq) {
+    const auto now = Clock::now();
+    if (now < (isFreq ? g_frDialUntil : g_poDialUntil)) return true;
+    if (g_primed) {
+        const float spd = isFreq ? g_baseline.dlFrFilterSpeed : g_baseline.dlPoFilterSpeed;
+        if (std::isfinite(spd) && std::fabs(spd) > 0.001f) return true;
+    }
+    return false;
+}
+
 void OnDeskScan(const coop::net::DeskScanEventPayload& p, uint8_t senderSlot) {
     (void)p; (void)senderSlot;
     auto* s = g_session.load(std::memory_order_acquire);
@@ -338,7 +406,32 @@ void PrimeBaselines() {
     }
 }
 
-uint8_t PingActiveSlot() { return g_pingSetterSlot != 0xFF ? g_pingSetterSlot : g_primedRunSlot; }
+uint8_t PingActiveSlot() {
+    if (g_pingSetterSlot != 0xFF) {
+        if (g_pingSetterSlot < coop::net::kMaxPeers && g_pingHoldSuppressed[g_pingSetterSlot])
+            return 0xFF;
+        return g_pingSetterSlot;
+    }
+    if (g_primedRunSlot != 0xFF) {
+        if (g_primedRunSlot < coop::net::kMaxPeers && g_pingHoldSuppressed[g_primedRunSlot])
+            return 0xFF;
+        return g_primedRunSlot;
+    }
+    return 0xFF;
+}
+
+void ClearPingHoldForSlot(uint8_t slot) {
+    if (slot == 0xFF) return;
+    if (slot < coop::net::kMaxPeers) g_pingHoldSuppressed[slot] = true;
+    bool cleared = false;
+    if (g_pingSetterSlot == slot) { g_pingSetterSlot = 0xFF; cleared = true; }
+    if (g_primedRunSlot == slot) { g_primedRunSlot = 0xFF; cleared = true; }
+    if (g_nextPrimedSlot == slot) { g_nextPrimedSlot = 0xFF; cleared = true; }
+    if (cleared) {
+        UE_LOGI("desk_input: ping hold cleared for slot %u (faint/death/stale)",
+                static_cast<unsigned>(slot));
+    }
+}
 
 void AttributePrimedRun(uint8_t slot) { g_nextPrimedSlot = slot; }
 
@@ -382,11 +475,14 @@ void OnDisconnect() {
     g_pingSetterSlot = 0xFF;
     g_nextPrimedSlot = 0xFF;
     g_primedRunSlot = 0xFF;
+    for (bool& b : g_pingHoldSuppressed) b = false;
     g_scanWidgetWarned = false;
     g_visPending = false;
     g_visPendingValue = false;
     g_visDeferWarned = false;
     g_remapPending = false;
+    g_capLabelPending = false;
+    g_capLabelPrimed = false;
     g_nextPoll = {};
 }
 

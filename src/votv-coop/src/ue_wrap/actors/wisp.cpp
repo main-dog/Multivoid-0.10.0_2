@@ -118,10 +118,18 @@ bool IsKillerWisp(void* obj) {
         // per tracked NPC per tick), everyone else latches on the first real killerwisp. Exact-name
         // only: a hypothetical subclass resolves through EnsureResolved instead, and killerwisp_C
         // has no subclasses in VOTV.
-        void* candCls = R::ClassOf(obj);
-        if (!candCls || !R::NameEquals(R::NameOf(candCls), P::name::NpcClass_KillerWisp))
-            return false;
-        if (!ResolveFromClass(candCls)) return false;
+        // B11.7 (RAW-406): walk SuperStruct up to 8 hops so meeting a subclass (e.g. killerlamb_C)
+        // before killerwisp_C still resolves the wisp lane from the base killerwisp_C class.
+        void* baseCls = nullptr;
+        int hops = 0;
+        for (void* c = R::ClassOf(obj); c && hops < 8; c = R::SuperStructOf(c), ++hops) {
+            if (R::NameEquals(R::NameOf(c), P::name::NpcClass_KillerWisp)) {
+                baseCls = c;
+                break;
+            }
+        }
+        if (!baseCls) return false;
+        if (!ResolveFromClass(baseCls)) return false;
     }
     if (!g_wispCls) return false;
     void* cls = R::ClassOf(obj);

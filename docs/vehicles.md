@@ -55,9 +55,11 @@ The game's ATV seats one player, and sitting possesses the rig. A session holds 
 three passenger seats (`coop/interactables/atv_passenger`, `ue_wrap/devices/atv_passenger`), so an ATV carries a driver
 and three passengers and a fourth would-be passenger is refused as full. Once `net.second_atv_players` players
 (5 by default; 0 for never) stand in the host's world and it holds one `ATV_C`, the host spawns a second beside the
-first, at the first of eight spots around it with a clear line and ground (`coop/interactables/atv_fleet`); it
-reaches the clients as any runtime ATV does and stays in the host's save `[V]`: a two-peer run with the
-threshold at 2 -- the host spawned it and the client made its mirror. A passenger does not
+first at a clear spot with ground under it. The automatic ATV belongs to the current world session.
+The host checks that the save filter is live before spawning it. Only that actor answers
+`ignoreSave` with true. A second ATV already present in the save is left in place and prevents
+another spawn. Empty the loan vehicle before leaving the session. The host counts toward the
+eight-player limit. The threshold controls spawning only. A passenger does not
 possess anything: its own player stays possessed and is attached to the rig's root body at a seat, its movement mode
 None so no key moves it, its collision off so it cannot push the rig, its camera and mouse-look its own, and the
 driver's controls untouched. The engine moves an attached body with the rig each frame, so a passenger rides it
@@ -69,7 +71,7 @@ PRE observer on the player's use input (`coop/interactables/device_occupancy`), 
 game's sit verb is not run (the aim is cleared for that dispatch), so the trunk's open option, the driver's seat on an
 empty ATV and the grav-hand grab are untouched. A press with every seat taken, or a hand that is full, is denied as before.
 
-**Leaving.** The use key again (the press is spent: nothing else answers it), or the jump key (Space, read as a key edge
+**Leaving.** The use key again (the press is spent: nothing else answers it), or the jump key (resolved via `getKeybindFromName` and read as a key edge
 while the window is the game's and no text field has the keyboard). The player is put beside the ATV: the seat's own
 side first, then the other side and the rear, the first spot with no wall between it and the rig, ground under it
 (found by a trace down) and headroom, else the NavMesh point nearest the rig. A leave also happens by itself when the
@@ -82,7 +84,7 @@ pose stream carries, so every machine seats a rider at the same place. They are 
 the rig's bounds, its components, and a trace down over a grid): behind the driver's seat, whose top is at z 71, the rig has a flat rear
 deck at z 56 to 62 from x -40 to -130 and wider than y +-60, and a seated body's centre rides 19 above what it sits on (the driver's is
 at 90), so the three seats are abreast across the deck, 19 above its surface: (-80, 0, 75), (-80, -45, 80) and (-80, 45, 80). The
-game has no sitting pose for a player, so a rider is the standing body sunk to the hips into the deck, as the driver is in the seat. The driver leaving ejects nobody: the driver's
+game has no sitting pose for a player, so a rider is the standing body sunk to the hips into the deck, as the driver is in the seat. A remote driver rides at (-20, 0, 90). Only the stock ATV_C has these offsets. The driver leaving ejects nobody: the driver's
 seat and the passenger table are separate state.
 
 **The table is the host's.** `AtvEntry::passengerSlot[3]` holds the peer slot in each passenger seat, written on the
@@ -114,8 +116,17 @@ the host's puppet of it attached to the host's copy; the host drives and the cli
 on its own copy and the puppet on the host's; the driver leaves and the passenger stays; the client leaves beside the ATV, on the
 ground; the host's own player rides the client's ATV the same way, its puppet seated on the client's copy; a second boarding, left by
 the F1 Unstuck teleport; and the host's refusals of a duplicate board, a board with every seat taken and a board out of reach by its
-counters. `[?]` Not driven: three players (a third machine's puppet seat, and the connect replay of a table to a joiner, which a two-peer
-drill cannot reach), a passenger's death or an ATV's explosion with riders aboard.
+counters.
+
+The opt-in B10 drill uses four players and a late observer. Run with
+`VOTVCOOP_B10_DRILL=full` on the disposable garage fixture only. It saves the world,
+detaches one rider before reboarding, drives the physical ATV in repeated passes with
+guest-side velocity assistance, and sets fuel and health to zero. `reload` checks the
+restarted copy for a single stock ATV. `service` followed by `rejoin` checks a client's
+toolbox and fuel can on a parked ATV. With three processes on the same machine,
+`race` schedules simultaneous driver requests on the host and a guest, then checks
+the occupant and engine loop on the observer. This arm needs audio on both guests. A zero-health rig releases the driver and all
+passengers. Passenger death and an actual explosion are separate scenarios.
 
 ### The stream
 
@@ -131,6 +142,14 @@ agree, stamped with the world it arrived in: a world change drops it, the new wo
 bringing it again, and a spawn that fails in a ready world is final, never retried.
 `[?]` This readiness path still needs a two-peer join and travel test.
 
+In b300, `AtvState` uses the full 228-byte reliable payload. On a hard correction the receiver
+passes three suspension transforms from `vehicleGetParts` to `teleportVehicleAdvanced`. The
+ordinary velocity correction leaves suspension alone. A parked chassis may settle
+within 10 cm horizontally and 5 cm vertically without a new placement.
+At speed, small errors up to one packet of travel (capped at 25 cm plus the 5 cm
+deadband) still get a velocity correction, but do not count towards a hard cut. A receiver applies brake and light changes,
+and uses the occupant and running condition to start or stop the local engine loop.
+
 ### Condition
 
 The syncer's condition rides the same payload: per-wheel durability, dirt, fixes and type, the
@@ -138,6 +157,10 @@ spare's trio, body dirt, fuel, health and the battery's charge (`coop/interactab
 overwritten and re-derives its visuals through the game's own reducers on change edges, against a
 baseline seeded from the actor rather than from the last packet: a zero baseline would break all
 eight constraints on a settled rig, and a per-packet one would starve the dirt reducer forever.
+Client repair counters are bounded to -1 through 3, including the spare and refunded wheels.
+The host accepts positive changes from a nearby client's `gascanFuel` and `toolboxFix` calls on a
+host-synced ATV with the corresponding tool in the hand history. The increase is reported by
+the client and capped at full. The receiver runs `checkIfRunout` at the fuel and health thresholds.
 Accumulators apply from the syncer, clamped to the game's domains when it is a client; presence,
 which tyres are on, whether the spare is and whether a battery is fitted, is consumed only from the
 host's own copy, because a client's part births cannot travel, and applying a client syncer's mask
@@ -155,16 +178,17 @@ make the change is cancelled at the script gate and asked of the host with `AtvP
 `putTire` for a fit, `playerUsedOn` for the spare's stow and the battery's insert, and
 `actionOptionIndex` for the spare's take. A fit, stow or insert destroys the part in the client's
 hand as the body would and carries the part's scalars. The host judges the sender's world, the ATV
-by its key, that the host itself syncs it, the reach, the tool or the part its hand held last (one
-hand state gives one part) and the ATV's own state. An unbolt then runs the game's own
-`unscrewPanel` on the host's copy with the look fields set for the call; a fit, stow or insert
-writes the fields the body writes and runs its reducer; the spare is born as a wheel prop beside
-the sender. The part's birth crosses as the host's and presence follows in `AtvState`. A refused
-fit, stow or insert gives the part back as a prop beside the sender. `[V]` `coop/dev/atv_part_drill`
-(`VOTVCOOP_ATV_PART_DRILL=wheel|battery`, both peers): the client, a wrench in its hand, unbolts a
-wheel or the battery and fits a held one back; the host ran both asked changes and refused none, and
-after each both peers held the same tyre mask, battery and part props. The spare's stow and take
-have no drill `[?]`.
+by its key, who syncs it, reach and the ATV's state. An unbolt requires a wrench or power
+tool in the current main hand, checked by class. A fit spends one main-hand hold sequence.
+The part is committed when presence or charge is written. A failed visual refresh is logged
+and cannot refund a committed part. A spare is removed before spawning the wheel beside the
+sender and restored if that spawn fails.
+
+Set `VOTVCOOP_ATV_PART_DRILL=wheel|battery|spare` and `VOTVCOOP_JOIN_AT_HOST=1` on both test
+peers with a disposable save. The wheel and battery tests remove the tool, check refusal,
+equip the same tool class again and verify removal and replacement on both peers. The spare
+test takes and stows a wheel, then simulates a stale observation of the occupied box. Only
+the rejected wheel is refunded. The counters track world props with host-assigned IDs.
 
 ### The trunk
 
@@ -235,10 +259,10 @@ run, join, park and divergence arms, each red arm failing as designed (`coop/dev
 | At a hand-back to the host the old syncer's last blocks may still be in flight; the host drops and counts them, and the stamp moves every client to the host's copy | `[?]` `coop/interactables/atv_authority`, `coop/interactables/atv_sync` |
 | A wheel knocked off by damage on a client syncer's copy is not consumed, so the host keeps the wheel and the peers disagree | `[V]` `coop/interactables/atv_condition_sync`, by design |
 | A client's part work is refused while a client syncs the ATV (it is driven or carried, or not yet handed back): presence reaches the clients only from the host's own copy while the host syncs. The refused ask shows the client nothing but its part given back | `[?]` `coop/interactables/atv_part_intent` |
-| The spare a client takes is born as a prop beside it, not into its hotbar; an unbolt the host runs for a client plays the game's 2D sounds on the host | `[?]` `coop/interactables/atv_part_intent` |
+| The spare a client takes is born as a prop beside it, not into its hotbar; the remote unbolt scopes feedback to the requester and suppresses a reset of the host’s own progress bar. Sound still needs a listening test | `[?]` `coop/interactables/atv_part_intent` |
 | The pose stream rides the reliable lane; a sequenced unreliable stream is the intended shape | `[V]` `coop/interactables/atv_sync` sends it reliable |
-| Not synced: the thirteen modules and every upgrade effect, lights, brake and turbo, honk, the radio, the map, repair, the kerfur passenger, and a remote driver's body is not seated on the ATV | `[V]` nothing under `coop/interactables/atv_*` carries them |
-| A passenger has no sitting pose: the game has none for a player, so the puppet shows the idle stand sunk into the deck, and the jump key that leaves is Space whatever the game's rebinding. The seat offsets were measured by trace and bounds and checked by eye in the drill's noon screenshots of the rig from its side and rear | `[V]` `coop/interactables/atv_passenger` |
+| Still outside the vehicle stream are the upgrade modules, horn, radio, map and Kerfur passenger | `[V]` nothing under `coop/interactables/atv_*` carries them |
+| A passenger has no sitting pose: the game has none for a player, so the puppet shows the idle stand sunk into the deck, with locomotion suppressed. The seat offsets were measured by trace and bounds and checked by eye in the drill's noon screenshots of the rig from its side and rear | `[V]` `coop/interactables/atv_passenger` |
 
 ## Code map
 

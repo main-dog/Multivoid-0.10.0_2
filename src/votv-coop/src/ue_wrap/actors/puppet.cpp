@@ -394,6 +394,22 @@ bool ReadCharacterIsWalking(void* actor, bool& walking) {
     return true;
 }
 
+bool ReadCharacterIsCrouched(void* actor) {
+    if (!actor || !R::IsLive(actor)) return false;
+    static void* s_cls = nullptr;
+    static int32_t s_byte = -1;
+    static uint8_t s_mask = 0;
+    void* cls = R::ClassOf(actor);
+    if (cls != s_cls || s_byte < 0) {
+        s_cls = cls;
+        s_byte = -1;
+        s_mask = 0;
+        R::FindBoolProperty(cls, L"bIsCrouched", s_byte, s_mask);
+    }
+    if (s_byte < 0 || s_mask == 0) return false;
+    return (static_cast<const uint8_t*>(actor)[s_byte] & s_mask) != 0;
+}
+
 void DisableCharacterTicks(void* actor) {
     if (!actor || !R::IsLive(actor)) return;
     DisableMovementTick(actor);

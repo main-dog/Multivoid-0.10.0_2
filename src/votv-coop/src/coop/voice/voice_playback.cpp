@@ -19,7 +19,6 @@ constexpr int kSampleRate = 48000;
 constexpr int kFrameSamples = 960;       // 20 ms
 constexpr int kMaxPlcFrames = 5;         // SVC output_buffer_size: gap compensation cap
 constexpr int64_t kTalkTimeoutMs = 250;  // SVC TalkCache
-constexpr float kPi = 3.14159265358979f;
 
 int64_t NowMs() {
     using namespace std::chrono;
@@ -141,6 +140,8 @@ void Playback::ResetSlot(int slot) {
     ch.lastFrameMs.store(0);
     ch.whispering.store(false);
     ch.posValid.store(false);
+    ch.lastGainL.store(0.0f, std::memory_order_relaxed);
+    ch.lastGainR.store(0.0f, std::memory_order_relaxed);
 }
 
 void Playback::SetListener(float x, float y, float z, float yawDeg) {
@@ -167,6 +168,27 @@ void Playback::SetSlotVolume(int slot, float v) {
 float Playback::SlotVolume(int slot) const {
     if (slot < 0 || slot >= coop::players::kMaxPeers) return 1.0f;
     return channels_[slot].volume.load(std::memory_order_relaxed);
+}
+
+void Playback::DebugLastGains(int slot, bool& outPosValid, float& outGainL, float& outGainR) const {
+    outPosValid = false;
+    outGainL = 0.0f;
+    outGainR = 0.0f;
+    if (slot < 0 || slot >= coop::players::kMaxPeers) return;
+    const Channel& ch = channels_[slot];
+    const bool valid = ch.posValid.load(std::memory_order_relaxed);
+    const float lx = listenerX_.load(std::memory_order_relaxed);
+    const float ly = listenerY_.load(std::memory_order_relaxed);
+    const float lz = listenerZ_.load(std::memory_order_relaxed);
+    const float yawRad = listenerYaw_.load(std::memory_order_relaxed) * kSpatialPi / 180.0f;
+    const float range = distanceCm_.load(std::memory_order_relaxed);
+    const bool whispering = ch.whispering.load(std::memory_order_relaxed);
+    outPosValid = valid;
+    ComputeSpatialGains(valid, range, DefaultRangeCm(), whispering,
+                        ch.posX.load(std::memory_order_relaxed) - lx,
+                        ch.posY.load(std::memory_order_relaxed) - ly,
+                        ch.posZ.load(std::memory_order_relaxed) - lz,
+                        yawRad, outGainL, outGainR);
 }
 
 bool Playback::IsTalking(int slot, bool* whispering) const {
@@ -319,7 +341,7 @@ void Playback::MixOutput(float* out, uint32_t frameCount) {
     const float lx = listenerX_.load(std::memory_order_relaxed);
     const float ly = listenerY_.load(std::memory_order_relaxed);
     const float lz = listenerZ_.load(std::memory_order_relaxed);
-    const float yawRad = listenerYaw_.load(std::memory_order_relaxed) * kPi / 180.0f;
+    const float yawRad = listenerYaw_.load(std::memory_order_relaxed) * kSpatialPi / 180.0f;
     const float master = masterVolume_.load(std::memory_order_relaxed);
     // The session's range (0 = unlimited), read once per block; never resolved here.
     const float range = distanceCm_.load(std::memory_order_relaxed);
@@ -337,49 +359,16 @@ void Playback::MixOutput(float* out, uint32_t frameCount) {
         }
 
         // Spatial params once per callback block (~10 ms).
-        float gainL = 1.0f, gainR = 1.0f;
-        if (ch.posValid.load(std::memory_order_relaxed)) {
-            const float dx = ch.posX.load(std::memory_order_relaxed) - lx;
-            const float dy = ch.posY.load(std::memory_order_relaxed) - ly;
-            const float dz = ch.posZ.load(std::memory_order_relaxed) - lz;
-            const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-            // The range, four cases. range > 0, speaking: maxDist = range, the vertical fade
-            // spans range * kVerticalFadeRatio. range > 0, whispering: maxDist = range / 2 and
-            // the same fade (a whisper halves the reach, not the fade). range == 0 (unlimited),
-            // speaking: no attenuation and no fade. range == 0, whispering: as under the row's
-            // default range, so a whisper stays local on a server with global voice.
-            const bool whispering = ch.whispering.load(std::memory_order_relaxed);
-            float att = 1.0f;    // SVC AL_LINEAR_DISTANCE: 1 - dist / maxDist
-            float vfade = 1.0f;  // SVC vertical fade: 1 - |dz| / fade
-            if (range > 0.0f || whispering) {
-                const float base = range > 0.0f ? range : DefaultRangeCm();
-                const float maxDist = whispering ? base * 0.5f : base;
-                att = 1.0f - dist / maxDist;
-                if (att < 0) att = 0;
-                if (att > 1) att = 1;
-                vfade = 1.0f - std::fabs(dz) / (base * kVerticalFadeRatio);
-                if (vfade < 0) vfade = 0;
-            }
-            // SVC REDUCED-mode pan: lateral/forward in listener space (UE:
-            // yaw 0 = +X, right = (-sin yaw, cos yaw)).
-            const float fwd = dx * std::cos(yawRad) + dy * std::sin(yawRad);
-            const float lat = -dx * std::sin(yawRad) + dy * std::cos(yawRad);
-            float pan = 0.0f;
-            if (dist > 1.0f) {
-                pan = std::atan2(lat, fwd) / kPi;  // [-1, 1]
-                if (pan > 0.5f) pan = 0.5f;        // SVC clamps to +-0.5
-                if (pan < -0.5f) pan = -0.5f;
-            }
-            float volL = 1.0f - pan * 1.4f;
-            float volR = 1.0f + pan * 1.4f;
-            if (volL > 1) volL = 1;
-            if (volL < 0.3f) volL = 0.3f;
-            if (volR > 1) volR = 1;
-            if (volR < 0.3f) volR = 0.3f;
-            const float g = att * vfade;
-            gainL = g * volL;
-            gainR = g * volR;
-        }
+        float gainL = 0.0f, gainR = 0.0f;
+        const bool posValid = ch.posValid.load(std::memory_order_relaxed);
+        const bool whispering = ch.whispering.load(std::memory_order_relaxed);
+        ComputeSpatialGains(posValid, range, DefaultRangeCm(), whispering,
+                            ch.posX.load(std::memory_order_relaxed) - lx,
+                            ch.posY.load(std::memory_order_relaxed) - ly,
+                            ch.posZ.load(std::memory_order_relaxed) - lz,
+                            yawRad, gainL, gainR);
+        ch.lastGainL.store(gainL, std::memory_order_relaxed);
+        ch.lastGainR.store(gainR, std::memory_order_relaxed);
         const float vol = master * ch.volume.load(std::memory_order_relaxed);
         gainL *= vol;
         gainR *= vol;

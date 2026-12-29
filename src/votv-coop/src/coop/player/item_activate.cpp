@@ -243,6 +243,12 @@ void OnUpdateFlashlightPost(void* self, void* function, void* /*params*/) {
     const uint64_t sig = SignaturePayload(p);
     // A hash equal to kNoSendYet is shifted by one so the sentinel stays unambiguous.
     const uint64_t storeSig = (sig == kNoSendYet) ? (kNoSendYet - 1) : sig;
+    // RAW-671: a puppet spawns OFF, so an initial OFF observed on key-down (before the BP turns
+    // the light on) is not a change and would make the other player hear two clicks on first press.
+    if (g_lastSentSig.load(std::memory_order_acquire) == kNoSendYet && p.state == 0) {
+        NoteSent(p);
+        return;
+    }
     if (g_lastSentSig.load(std::memory_order_acquire) == storeSig) {
         if (ProbeLogEnabled()) {
             UE_LOGI("flashlight: payload signature unchanged (sig=%llX) -- no wire send",
@@ -611,6 +617,7 @@ void TickConnect() {
 }
 
 void OnDisconnect() {
+    g_lastSentSig.store(kNoSendYet, std::memory_order_release);
     g_lastSentOn.store(false, std::memory_order_release);
     int clearedApplies = 0;
     for (uint8_t i = 0; i < coop::players::kMaxPeers; ++i) {

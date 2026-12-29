@@ -9,11 +9,13 @@
 #include "coop/creatures/kerfur_reconcile.h"   // SweepReconcileSaveTimeKerfurs, HasPendingRetire
 #include "coop/element/bind_wait.h"            // GiveUp: a pile that never found its native
 #include "coop/element/registry.h"             // Registry
+#include "coop/props/prop_drop_intent.h"
 #include "coop/props/prop_element_tracker.h"   // IsBoundMirrorNative, InPurgeEpisode
 #include "coop/props/remote_prop.h"            // TryApplyDestroy, KeyToWString, IsActorUnderAnyDrive
 #include "coop/props/prop_drive_stream.h"      // IsParked: a prop the host's driven stream owns
 #include "coop/props/prop_stick_sync.h"        // ConvergeStuck, a wall-attach copy's stuck state
 #include "coop/props/prop_wire_parity.h"       // ConvergeFrozenSleep, a keyed prop's corrected state
+#include "coop/interactables/garbage_sync.h"
 #include "coop/props/join_membership_sweep.h"  // HasLoadTailQuiesced
 #include "coop/props/save_identity_bind.h"     // BindUnboundReCreates
 #include "coop/player/players_registry.h"      // Local
@@ -336,6 +338,16 @@ void ApplyPendingDestroys() {
     // resolve after a small grace never will, and is dropped: a deferred destroy kept forever pins
     // HasPendingWork and the full-array reconcile.
     for (auto it = g_pendingDestroy.begin(); it != g_pendingDestroy.end(); ) {
+        if (it->payload.elementId == 0) {
+            const std::wstring pendingKey = coop::remote_prop::KeyToWString(it->payload.key);
+            if (!pendingKey.empty() && pendingKey != L"None" &&
+                coop::prop_drop_intent::HasPendingBirthWithKey(pendingKey)) {
+                UE_LOGI("[DESTROY-DEFER] CLIENT retired stale deferred destroy key='%ls' eid=0 -- matched a newly "
+                        "spawned client birth (not killing fresh loot/drop)", pendingKey.c_str());
+                it = g_pendingDestroy.erase(it);
+                continue;
+            }
+        }
         const coop::remote_prop::DestroyApply r = coop::remote_prop::TryApplyDestroy(it->payload);
         if (r == coop::remote_prop::DestroyApply::Applied) {
             UE_LOGI("[DESTROY-DEFER] CLIENT applied deferred destroy eid=%u -- target finally loaded -> destroyed "
@@ -490,6 +502,9 @@ void ApplyPendingPosCorrections() {
             g_pendingPosCorrection.erase(it);
             continue;
         }
+        // Keep the previous host sample pending until the receipt retires it or the
+        // edit expires. Moving the body before checking would still visibly detach it.
+        if (coop::prop_stick_sync::AwaitingHostReceipt(actor)) continue;
         // Settled re-validation: the actor is live, but a grab or convert may have landed between
         // the arm and this apply, in which case the eid now renders as a carried clump or a held
         // prop, and SetActorLocation would fling the carried body to a ghost position. A picked-up
@@ -523,6 +538,7 @@ void ApplyPendingPosCorrections() {
         coop::prop_stick_sync::ConvergeStuck(actor, c.physFlags);
         coop::prop_wire_parity::ConvergeStatic(actor, c.physFlags);
         coop::prop_wire_parity::ConvergeFrozenSleep(actor, c.physFlags);
+        coop::garbage_sync::ApplySnapPhysics(actor, c.physFlags);
         ue_wrap::FVector got{};
         if (!ue_wrap::engine::TryGetActorLocation(actor, got)) {
             UE_LOGW("[PILE-B3] CLIENT pos-correction APPLIED eid=%u host=(%.1f,%.1f,%.1f) -- the location "
@@ -612,6 +628,22 @@ void RetirePendingDestroyFor(const coop::net::PropSpawnPayload& spawn) {
                 "same identity arrived (newer on the same lane)",
                 coop::remote_prop::KeyToWString(it->payload.key).c_str(), it->payload.elementId);
         it = g_pendingDestroy.erase(it);
+    }
+}
+
+void RetirePendingDestroyForKey(const std::wstring& key) {
+    if (g_pendingDestroy.empty() || key.empty() || key == L"None") return;
+    for (auto it = g_pendingDestroy.begin(); it != g_pendingDestroy.end(); ) {
+        if (it->payload.elementId == 0) {
+            const std::wstring pendingKey = coop::remote_prop::KeyToWString(it->payload.key);
+            if (!pendingKey.empty() && pendingKey != L"None" && pendingKey == key) {
+                UE_LOGI("[DESTROY-DEFER] CLIENT retired stale deferred destroy key='%ls' eid=0 -- matched a newly "
+                        "spawned client birth (not killing fresh loot/drop)", pendingKey.c_str());
+                it = g_pendingDestroy.erase(it);
+                continue;
+            }
+        }
+        ++it;
     }
 }
 

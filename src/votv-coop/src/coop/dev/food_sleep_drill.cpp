@@ -101,7 +101,7 @@ void Run() {
         UE_LOGW("[FOOD-SLEEP-DRILL] [%c] FAIL fixture: an addFood call or a stat write did not run", Who());
         return;
     }
-    const bool pass = std::fabs(plain - (kSleepStart + kSleepArg)) <= kTolerance && !fullPlain &&
+    const bool pass = applied == 0 && std::fabs(plain - (kSleepStart + kSleepArg)) <= kTolerance && !fullPlain &&
                       std::fabs(tolerant - (kSleepStart + kSleepArg * 0.5f)) <= kTolerance && !fullTolerant &&
                       std::fabs(refused - kSleepStart) <= kTolerance && fullRefused;
     if (pass)

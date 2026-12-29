@@ -27,6 +27,12 @@ void Install(bool isHost);
 // detector may call it every sample. False when the gamemode or the member does not resolve. Game thread.
 bool HostHasBlackFog();
 
+// Game thread. Sample the existing event, without starting another episode.
+bool ReadClock(float& value);
+void ApplyClock(float value);
+// Borrowed pointers for immediate adoption on the game thread.
+int SnapshotEyes(void** eyes, int limit);
+
 // CLIENT receiver: assert the host's black fog. Host fog and no copy here, and none run yet this
 // episode in this world: spawnBlackFog under the echo bracket. Host clear and a live copy: destroy it
 // and its ghosts. Called from weather_sync::ApplyFromHost on every state, so the host's 2 s pulse is

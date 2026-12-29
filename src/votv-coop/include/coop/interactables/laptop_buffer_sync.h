@@ -63,4 +63,7 @@ void QueueConnectBroadcastForSlot(int peerSlot);
 
 void OnDisconnect();
 
+// B17.3 (RAW-242): true once the client has adopted its first host canonical quad.
+bool HasAdoptedFirstCanonical();
+
 }  // namespace coop::laptop_buffer_sync

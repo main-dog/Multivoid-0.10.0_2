@@ -13,6 +13,7 @@
 #include <cstring>
 #include <unordered_map>
 #include <vector>
+#include <cstring>
 
 namespace coop::element::scan_hub {
 namespace {
@@ -342,6 +343,12 @@ bool RunSlice() {
 void Register(const Consumer& c) {
     UE_ASSERT_GAME_THREAD("scan_hub::Register");
     EnsureObserver();
+    auto same = [&](const Consumer& other) {
+        return other.ctx == c.ctx && other.OnMatch == c.OnMatch && other.IsInstance == c.IsInstance &&
+               c.name && other.name && std::strcmp(other.name, c.name) == 0;
+    };
+    for (const auto& row : g_rows) if (same(row.c)) return;
+    for (const auto& pending : g_pendingRegs) if (same(pending)) return;
     if (g_rows.size() + g_pendingRegs.size() >= 64) {
         UE_LOGW("scan_hub: consumer '%s' REJECTED -- bitmask capacity (64) reached", c.name);
         return;

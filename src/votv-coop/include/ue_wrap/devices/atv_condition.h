@@ -18,6 +18,9 @@
 
 namespace ue_wrap::atv_condition {
 
+// ejectWheel can take the countdown from zero to -1. The full wheel starts at three.
+constexpr int8_t BoundedFixes(int32_t v) { return static_cast<int8_t>(v < -1 ? -1 : v > 3 ? 3 : v); }
+
 // One peer's view of the condition state, in wire order. Plain data; the coop layer moves it to and
 // from AtvStatePayload field for field.
 struct Snapshot {
@@ -37,7 +40,7 @@ struct Snapshot {
 };
 
 // The game's per-facet reducers, resolvable as verbs. All five are BlueprintCallable.
-enum class Verb : uint8_t { UpdTires, UpdDirt, UpdSpareTire, UpdHealth, UpdBattery };
+enum class Verb : uint8_t { UpdTires, UpdDirt, UpdSpareTire, UpdHealth, UpdBattery, CheckRunout };
 
 // Resolve ATV_C's 14 property offsets and the 5 verb UFunctions. Idempotent, one attempt per
 // process, since the class is resident for the game's lifetime. Returns true only if EVERYTHING
@@ -66,10 +69,10 @@ bool Read(void* atv, Snapshot& out);
 // Write the ACCUMULATORS (dur/dirt/bodyDirt/spare scalars/fuel/health/fixes/types) from `s`.
 // Never touches tires[], hasSpareTire or battery -- presence is a separate, authority-gated write,
 // and the battery's charge carries its presence in its sign.
-// Bounded min(Num,4) per array; false when unresolved/null.
+// Requires all four slots in each array before writing any fields.
 bool WriteAccumulators(void* atv, const Snapshot& s);
 
-// Write PRESENCE: tires[i] from mask bits (min(Num,4)) and hasSpareTire. The caller gates this
+// Write PRESENCE: tires[i] from mask bits (requires four slots) and hasSpareTire. The caller gates this
 // on packet authorship (host-only); this function only performs it.
 bool WritePresence(void* atv, uint8_t mask, bool hasSpare);
 

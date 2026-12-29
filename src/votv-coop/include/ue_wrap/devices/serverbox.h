@@ -36,6 +36,14 @@ size_t ReadServers(std::vector<void*>& out);
 // The box's rendered label.
 std::wstring ReadName(void* box);
 
+// Stable cross-peer DeviceKey for a serverBox_C (its `name` field -- dish techName for dish
+// servers, persistent label for base servers; fallback to quantized world position if blank)
+// or "laptop" for laptop_C (RAW-314).
+std::string DeviceKey(void* box);
+void* FindByDeviceKey(const std::string& key);
+uint64_t DeviceKeyHash(void* box);
+void* FindByDeviceKeyHash(uint64_t hash);
+
 // The insert verb the interaction dispatches with whatever the player holds: it casts to a disc,
 // refuses a zip one, and only then reaches the insert. Calling the inner insert instead would skip
 // both of those and enter through a door no player has.

@@ -14,7 +14,12 @@
 #include "coop/player/remote_player.h"
 
 #include "ue_wrap/core/call.h"
+#include "ue_wrap/core/cached_obj_ref.h"
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/actors/prop.h"
+#include "ue_wrap/core/object_family.h"
+#include "ue_wrap/engine/hit_result.h"
+#include "ue_wrap/engine/world_identity.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/script_gate.h"
 #include "ue_wrap/core/types.h"
@@ -39,24 +44,28 @@ namespace EL = coop::element;
 
 UE_FACT_FN(kRowTurnIntoScrap, "chip_scrap_sync", L"actorChipPile_C", L"turnIntoScrap", Declared);
 
+UE_FACT_FN(kShovelHit, "chip_scrap_sync", L"prop_shovel_C", L"shovelHit", Declared);
+UE_FACT_FN(kRakeHit, "chip_scrap_sync", L"prop_rake_C", L"shovelHit", Declared);
+
 constexpr const wchar_t* kPileClass = L"actorChipPile_C";
 constexpr int kTag = 0x43485053;          // 'CHPS'
 constexpr float kReachCm = 600.f;         // the sender's body to the pile (a shovel's trace is 2 m; a body lags)
 constexpr float kPlaceCm = 150.f;         // the asked place to a pile with no element
 constexpr uint64_t kGapMs = 250;          // four asks a second per sender
-constexpr int kCap = 512;
 
 std::atomic<N::Session*> g_session{nullptr};
 bool g_watched = false;
+ue_wrap::CachedObjRef g_lastPile;
+uint64_t g_lastSent = 0;
 uint64_t g_lastAt[N::kMaxPeers] = {};
-void* g_piles[kCap];
 
 bool IsClient() {
     N::Session* const s = g_session.load(std::memory_order_acquire);
     return s && s->role() == N::Role::Client;
 }
 
-bool IsPile(void* obj) { return obj && R::IsLive(obj) && R::NameEquals(R::NameOf(R::ClassOf(obj)), kPileClass); }
+bool IsPile(void* obj) { return obj && R::IsLive(obj) && ue_wrap::prop::IsChipPile(obj) &&
+    ue_wrap::world_identity::WorldOf(obj) == ue_wrap::world_identity::CurrentWorld(); }
 
 float Dist2(const ue_wrap::FVector& a, const ue_wrap::FVector& b) {
     const float dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z;
@@ -65,41 +74,61 @@ float Dist2(const ue_wrap::FVector& a, const ue_wrap::FVector& b) {
 
 // CLIENT: the scoop is the host's to run.
 sg::Verdict OnScrapPre(const sg::Call& call) {
-    if (call.tag != kTag || !IsClient() || !call.object) return sg::Verdict::Run;
+    if (!IsClient() || !call.object) return sg::Verdict::Run;
+    void* target = call.object;
+    if (call.tag != kTag) {
+        // The rake and the shovel can stop at the hit notification without
+        // reaching the pile verb. Ground, digging and other targets stay native.
+        const int off = R::FindParamOffset(call.function, L"Hit");
+        const int size = R::FindParamSize(call.function, L"Hit");
+        ue_wrap::hit_result::Hit hit{};
+        if (!call.locals || off<0 || size<=0 ||
+            !ue_wrap::hit_result::Parse(call.locals+off, size, &hit) || !hit.blocking ||
+            !IsPile(hit.actor)) return sg::Verdict::Run;
+        target = hit.actor;
+    }
+    // The shovel can invoke both shovelHit and turnIntoScrap in the
+    // same trace. The rake can reach only the hit notification.
+    const auto now=::GetTickCount64();
+    if (g_lastPile.Get()==target && now-g_lastSent<kGapMs) return sg::Verdict::Cancel;
     N::Session* const s = g_session.load(std::memory_order_acquire);
     N::ChipScrapAskPayload p{};
-    p.elementId = static_cast<uint32_t>(EL::Registry::Get().EidForActor(call.object));
+    p.elementId = static_cast<uint32_t>(EL::Registry::Get().EidForActor(target));
     ue_wrap::FVector at{};
-    E::TryGetActorLocation(call.object, at);
+    if (!E::TryGetActorLocation(target, at)) return sg::Verdict::Cancel;
     p.x = at.X;
     p.y = at.Y;
     p.z = at.Z;
     const bool sent = s && s->connected() && s->SendReliableToSlot(0, N::ReliableKind::ChipScrapAsk, &p, sizeof(p));
+    if (sent) { g_lastPile.Set(target); g_lastSent=now; }
     UE_LOGI("chip_scrap: this client scooped the trash pile eid=%u at (%.0f,%.0f,%.0f) -- asked of the host (sent=%d)",
             p.elementId, at.X, at.Y, at.Z, sent ? 1 : 0);
     return sg::Verdict::Cancel;
 }
 
-// HOST: the pile the ask names: its element when it is a live pile, else the pile nearest the place.
+// A delayed duplicate for an already consumed element must never dig its
+// neighbour. Position is only a fallback for a pile not bound at the sender.
 void* Resolve(const N::ChipScrapAskPayload& p) {
-    if (p.elementId != 0) {
-        void* const a = EL::LiveActorOfType(static_cast<EL::ElementId>(p.elementId), EL::ElementType::Prop);
-        if (IsPile(a)) return a;
+    if (p.elementId && p.elementId != EL::kInvalidId) {
+        void* a = EL::LivePropActor(p.elementId);
+        return IsPile(a) ? a : nullptr;
     }
-    const ue_wrap::FVector at{p.x, p.y, p.z};
-    const int n = ue_wrap::world_instances::Find(kPileClass, g_piles, kCap);
-    void* best = nullptr;
-    float bestD = kPlaceCm * kPlaceCm;
-    for (int k = 0; k < n; ++k) {
+    struct Search {
+        ue_wrap::FVector at;
+        void* best = nullptr;
+        float d = kPlaceCm * kPlaceCm;
+    } search{{p.x, p.y, p.z}};
+    namespace O = ue_wrap::object_index;
+    static O::ClassFamily family;
+    family.Visit(O::ClassByName(kPileClass), [](void* ctx, void* obj, int32_t idx) {
+        auto& s = *static_cast<Search*>(ctx);
         ue_wrap::FVector q{};
-        if (!IsPile(g_piles[k]) || !E::TryGetActorLocation(g_piles[k], q)) continue;
-        const float d = Dist2(q, at);
-        if (d < bestD) {
-            bestD = d;
-            best = g_piles[k];
-        }
-    }
-    return best;
+        if (!ue_wrap::world_instances::IsTakeable(obj, idx, true, ue_wrap::world_identity::CurrentWorld())
+            || !E::TryGetActorLocation(obj, q)) return;
+        const float d = Dist2(q, s.at);
+        if (d < s.d) { s.d = d; s.best = obj; }
+    }, &search);
+    return search.best;
 }
 
 }  // namespace
@@ -109,7 +138,9 @@ void Install(N::Session* session) { g_session.store(session, std::memory_order_r
 void Tick() {
     N::Session* const s = g_session.load(std::memory_order_acquire);
     if (!s || !s->running() || g_watched) return;
-    if ((g_watched = sg::WatchName(kRowTurnIntoScrap, kTag, &OnScrapPre, nullptr)))
+    if ((g_watched = sg::WatchName(kRowTurnIntoScrap, kTag, &OnScrapPre, nullptr) &&
+                     sg::WatchName(kShovelHit, kTag+1, &OnScrapPre, nullptr) &&
+                     sg::WatchName(kRakeHit, kTag+2, &OnScrapPre, nullptr)))
         UE_LOGI("chip_scrap: a trash pile's scoop (turnIntoScrap) is watched");
 }
 
@@ -147,6 +178,7 @@ void OnAsk(uint8_t slot, const N::ChipScrapAskPayload& p) {
 }
 
 void OnDisconnect() {
+    g_lastPile.Set(nullptr); g_lastSent=0;
     for (uint64_t& t : g_lastAt) t = 0;
     g_session.store(nullptr, std::memory_order_release);
 }

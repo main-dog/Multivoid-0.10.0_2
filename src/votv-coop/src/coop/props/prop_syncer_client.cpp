@@ -114,8 +114,12 @@ void Tally(Count c, const char* what, uint32_t eid) {
 
 const char* ReasonName(coop::net::PropSyncReason r) {
     switch (r) {
+        case coop::net::PropSyncReason::Physgun:       return "physgun";
+        case coop::net::PropSyncReason::GravityGun:    return "gravity gun";
+        case coop::net::PropSyncReason::Vacuum:        return "vacuum";
         case coop::net::PropSyncReason::DevDrill:       return "dev drill";
         case coop::net::PropSyncReason::SwingerParent:  return "swinger parent";
+        case coop::net::PropSyncReason::Seat:           return "seat";
     }
     return "client claim";
 }

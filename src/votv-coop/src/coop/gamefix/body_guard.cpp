@@ -20,6 +20,8 @@ bool BodyGuard::Holds(void* function) {
     holds_ = fp.ok && fp.bodyHash == want_;
     if (holds_)
         UE_LOGI("gamefix[%s]: the game's function is the body this fix corrects -- the fix is on", what_);
+    else if (fp.ok && fixed_ && fp.bodyHash == fixed_)
+        UE_LOGI("gamefix[%s]: native correction present, no adjustment needed", what_);
     else
         UE_LOGW("gamefix[%s]: the game's function is another body (hash %016llx, the fix corrects %016llx%s%s) "
                 "-- the fix stays off",

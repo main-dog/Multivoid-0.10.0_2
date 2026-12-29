@@ -13,6 +13,7 @@
 
 #include "coop/creatures/geom_octa_sync.h"  // OnNpcSpawnSent: the Octa's events follow its spawn's send
 #include "coop/creatures/npc_sync.h"
+#include "coop/creatures/npc_pose_rest.h"
 
 #include "coop/element/mirror_manager.h"
 #include "coop/element/mirror_managers.h"  // PropMirrors/NpcMirrors/WaMirrors
@@ -21,6 +22,8 @@
 #include "coop/creatures/npc_world_enum.h" // DrainPendingExSpawns (EX_CallMath catch)
 #include "coop/dev/kerfur_census.h"        // [dev] kerfur_census=1: periodic HOST census (5-vs-6 measurement)
 #include "coop/net/protocol.h"
+#include "coop/net/net_clock.h"
+#include "insomniac_pose.h"
 #include "coop/net/session.h"
 #include "ue_wrap/engine/engine.h"
 #include "ue_wrap/actors/fossilhound.h"  // ReadBodyYaw -- the hound's body hangs on its SpringArm's end
@@ -44,7 +47,33 @@ namespace R = ue_wrap::reflection;
 // npc_mirror.cpp wrap; MirrorManager<Npc>::Instance() owns the storage).
 using coop::element::NpcMirrors;   // canonical accessor (coop/element/mirror_managers.h)
 
+// B15.2 (RAW-113 / RAW-680): 30 ms pose batch cadence + stationary NPC suppression.
+constexpr uint64_t kPoseBatchIntervalMs = 30;
+NpcPoseRestTracker g_restTracker;
+uint64_t g_lastPoseBatchMs = 0;
+uint64_t g_poseSent = 0;
+uint64_t g_poseSuppressed = 0;
+uint64_t g_poseMoved = 0;
+
 }  // namespace
+
+void ResetPoseStreamRestState() {
+    g_restTracker.Clear();
+    g_lastPoseBatchMs = 0;
+    g_poseSent = 0;
+    g_poseSuppressed = 0;
+    g_poseMoved = 0;
+}
+
+void ForgetPoseStreamRestEid(uint32_t eid) {
+    g_restTracker.Erase(eid);
+}
+
+void DebugPoseStreamStats(uint64_t& sent, uint64_t& suppressed, uint64_t& moved) {
+    sent = g_poseSent;
+    suppressed = g_poseSuppressed;
+    moved = g_poseMoved;
+}
 
 void QueueConnectBroadcastForSlot(int peerSlot) {
     // HOST-only: re-send EntitySpawn (class + CURRENT transform) for every already-spawned NPC
@@ -134,13 +163,30 @@ void TickPoseStream() {
     // keeps its buffer across ticks. Safe because TickPoseStream is game-thread-only.
     static std::vector<coop::element::Npc*> elems;
     NpcMirrors().Snapshot(elems);
+    static std::vector<coop::net::EntityPoseSnapshot> activeBatch;
+    static std::vector<coop::net::EntityPoseSnapshot> keepaliveBatch;
     static std::vector<coop::net::EntityPoseSnapshot> batch;
+
+    // Lifecycle pass runs every tick so dead NPCs are retired promptly even between pose batches.
+    for (coop::element::Npc* el : elems) {
+        if (!el) continue;
+        void* actor = el->GetActor();
+        if (!actor) continue;
+        if (!R::IsLiveByIndex(actor, el->GetInternalIdx())) {
+            coop::npc_sync::SyncDestroyedNpcByEid(el->GetId(), actor);
+        }
+    }
+    if (!connected) return;
+
+    const uint64_t nowMs = coop::net::NowMs();
+    if (g_lastPoseBatchMs != 0 && (nowMs - g_lastPoseBatchMs) < kPoseBatchIntervalMs) return;
+    g_lastPoseBatchMs = nowMs;
+
+    activeBatch.clear();
+    keepaliveBatch.clear();
     batch.clear();
 
-    // Fair-share rotation for >kMaxNpcBatchEntries tracked NPCs (the 32-wisp swarm
-    // overflows the 31-entry MTU cap). Without it Snapshot's stable order starves the SAME tail
-    // NPCs every tick (frozen mirrors); rotating the start index spreads the loss evenly
-    // (~31/N of ticks each -- the MTA far-sync rotation shape). No wire change.
+    // Fair-share rotation for >kMaxNpcBatchEntries active NPCs.
     static size_t s_rotateCursor = 0;
     const size_t total = elems.size();
     const size_t start = (total > static_cast<size_t>(coop::net::kMaxNpcBatchEntries))
@@ -151,19 +197,7 @@ void TickPoseStream() {
         coop::element::Npc* el = elems[(start + k) % total];
         if (!el) continue;
         void* actor = el->GetActor();
-        if (!actor) continue;  // never-bound (POST pending) -- not a death
-        if (!R::IsLiveByIndex(actor, el->GetInternalIdx())) {
-            // A BOUND actor that is no longer live died through a path the
-            // K2_DestroyActor PRE cannot see (the wisp's EX_VirtualFunction self-destroy at
-            // dawn/proximity). Without this the Element leaks and the client mirror ghosts
-            // forever. Eid-keyed retire + EntityDestroy broadcast; deferred teardown. A kerfur
-            // converted by its verb never reaches here: the converge at the verb's return released
-            // its element in the same tick.
-            coop::npc_sync::SyncDestroyedNpcByEid(el->GetId(), actor);
-            continue;
-        }
-        if (!connected) continue;  // no peers: lifecycle-only pass, no batch to build
-        if (static_cast<int>(batch.size()) >= coop::net::kMaxNpcBatchEntries) { ++truncated; continue; }
+        if (!actor || !R::IsLiveByIndex(actor, el->GetInternalIdx())) continue;
         coop::net::EntityPoseSnapshot snap{};
         snap.elementId = static_cast<uint32_t>(el->GetId());
         ue_wrap::FVector loc{};
@@ -173,11 +207,8 @@ void TickPoseStream() {
         const auto vel = ue_wrap::engine::GetActorVelocity(actor);
         snap.x = loc.X; snap.y = loc.Y; snap.z = loc.Z;
         snap.yaw = ue_wrap::NormalizeAxis(rot.Yaw);
-        snap.speed = std::sqrt(vel.X * vel.X + vel.Y * vel.Y);  // horizontal velocity magnitude
+        snap.speed = std::sqrt(vel.X * vel.X + vel.Y * vel.Y);
         snap.stateBits = ue_wrap::puppet::ReadCharacterIsFalling(actor) ? coop::net::kStateBitInAir : uint8_t{0};
-        // Head-look: read the kerfur AnimBP's resolved `lookAt` WORLD target (the head/neck
-        // FAnimNode_LookAt aim point). Only kerfur-family NPCs carry it (ReadKerfurLookAt is
-        // class-gated -> false for non-kerfur NPCs); the bit tells the client when lookAt is valid.
         ue_wrap::FVector lookAt{};
         if (ue_wrap::puppet::ReadKerfurLookAt(actor, lookAt)) {
             snap.lookAtX = lookAt.X; snap.lookAtY = lookAt.Y; snap.lookAtZ = lookAt.Z;
@@ -187,12 +218,6 @@ void TickPoseStream() {
                 UE_LOGI("npc-headlook: host streaming kerfur lookAt=(%.0f,%.0f,%.0f) eid=%u (first)",
                         lookAt.X, lookAt.Y, lookAt.Z, snap.elementId); }
         }
-        // Body-facing: the kerfur actor BP aims the VISIBLE body (ACharacter::Mesh world yaw) at
-        // the LOCAL player, decoupled from the actor root above. Read the resolved mesh world yaw
-        // so the mirror reproduces the host's body facing (its actor tick is off -> it cannot
-        // compute it).
-        // The fossil hound's body turns apart from its root too: its mesh hangs on the SpringArm's end, which the
-        // host's copy turns (the graph's tick, toward the velocity) and a mirror never does.
         float bodyYaw = 0.f;
         if (ue_wrap::puppet::ReadKerfurBodyYaw(actor, bodyYaw) || ue_wrap::fossilhound::ReadBodyYaw(actor, bodyYaw)) {
             snap.bodyYaw = ue_wrap::NormalizeAxis(bodyYaw);
@@ -202,10 +227,6 @@ void TickPoseStream() {
                 UE_LOGI("npc-bodyfacing: host streaming bodyYaw=%.1f eid=%u (first)",
                         snap.bodyYaw, snap.elementId); }
         }
-        // Host-authoritative kerfur cosmetic/command state: the parked mirror runs no AI (actor
-        // tick off + timers neutralized) so it cannot pick its own command/face. Stream the host
-        // kerfur's State (enum_kerfurCommand -> AnimBP state machine) + isSpooky + face index so
-        // the mirror's body animation matches. Class-gated (non-kerfur NPCs skip).
         uint8_t kState = 0, kFace = 0; bool kSpooky = false;
         if (ue_wrap::kerfur::ReadKerfurState(actor, kState, kSpooky, kFace)) {
             snap.kerfState = kState;
@@ -213,9 +234,33 @@ void TickPoseStream() {
             snap.stateBits |= coop::net::kEntityPoseBitHasKerfurState;
             if (kSpooky) snap.stateBits |= coop::net::kEntityPoseBitKerfurSpooky;
         }
+        if (el->GetTypeName() == "insomniac_C") insomniac_pose::Read(actor, snap);
+
+        const auto verdict = g_restTracker.Evaluate(snap, nowMs);
+        if (verdict == NpcPoseRestTracker::Verdict::Suppress) {
+            ++g_poseSuppressed;
+            continue;
+        }
+        if (verdict == NpcPoseRestTracker::Verdict::SendMoved) {
+            ++g_poseMoved;
+            activeBatch.push_back(snap);
+        } else if (verdict == NpcPoseRestTracker::Verdict::SendSettle) {
+            activeBatch.push_back(snap);
+        } else {
+            keepaliveBatch.push_back(snap);
+        }
+    }
+    // Fill moving/settling NPCs first so stationary keepalives never crowd out moving creatures.
+    for (const auto& snap : activeBatch) {
+        if (static_cast<int>(batch.size()) >= coop::net::kMaxNpcBatchEntries) { ++truncated; continue; }
         batch.push_back(snap);
     }
-    if (!connected) return;  // publish is peer-dependent
+    for (const auto& snap : keepaliveBatch) {
+        if (static_cast<int>(batch.size()) >= coop::net::kMaxNpcBatchEntries) { ++truncated; continue; }
+        batch.push_back(snap);
+    }
+    g_poseSent += batch.size();
+    if (batch.empty()) return;
     if (truncated > 0) {
         static bool s_warnedTrunc = false;
         if (!s_warnedTrunc) { s_warnedTrunc = true;

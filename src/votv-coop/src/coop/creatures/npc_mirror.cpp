@@ -16,6 +16,8 @@
 #include "coop/creatures/kerfur_prop_adoption.h"  // the deferred prop-form kerfur adoption
 #include "coop/creatures/kerfur_reconcile.h"  // ArmPendingRetireByEid
 #include "coop/creatures/npc_mirror_brain.h"  // PrepareBirth / SetUpPresentation: a parked family's mirror has its brain off
+#include "coop/creatures/npc_mirror_pace.h"   // B15.2 (RAW-114): far-mirror update pacing
+#include "coop/player/players_registry.h"     // local viewer location for mirror pacing
 #include "coop/props/join_membership_sweep.h"  // TickClientReconcile
 #include "coop/dev/kerfur_census.h"  // the one-shot kerfur census
 #include "coop/creatures/npc_sync.h"
@@ -59,6 +61,9 @@ void*   g_k2DestroyFn         = nullptr;
 // The class listing a dropped stamp was last said for (the pointer is compared, never read through).
 void*    g_stampDropClass   = nullptr;
 uint64_t g_stampDropListing = 0;
+
+// B15.2 (RAW-114): cumulative engine mirror updates skipped by distance pacing.
+uint64_t g_pacedSkips = 0;
 
 using coop::element::NpcMirrors;   // canonical accessor (coop/element/mirror_managers.h)
 
@@ -571,6 +576,8 @@ void DrainClientMirrors() {
                 nHostElems, nMirrorElems);
     }
     const size_t nMirrorsTotal = NpcMirrors().DrainAll();
+    // Reset B15.2 client pacing state on disconnect.
+    g_pacedSkips = 0;
     if (nMirrorsTotal > 0) {
         UE_LOGI("npc-mirror: drained %zu Npc element(s) from MirrorManager "
                 "(%zu host release-only, %zu client mirror(s); K2_DestroyActor on "
@@ -654,25 +661,33 @@ int DestroyUntrackedClientNpcs() {
             tracked.insert(m->GetActor());
     }
 
-    const int32_t n = R::NumObjects();
+    std::vector<void*> candidates;
+    int32_t scanned = 0;
+    if (ue_wrap::object_index::IsSeeded()) {
+        auto isNpcCls = [](void* cls, void*) -> bool {
+            return cls && coop::npc_sync::IsAllowlistedClass(cls);
+        };
+        ue_wrap::object_index::InstancesWhere(isNpcCls, nullptr, candidates);
+        scanned = static_cast<int32_t>(candidates.size());
+    } else {
+        const int32_t n = R::NumObjects();
+        scanned = n;
+        for (int32_t i = 0; i < n; ++i) {
+            void* obj = R::ObjectAt(i);
+            if (!obj) continue;
+            void* cls = R::ClassOf(obj);
+            if (!cls || !coop::npc_sync::IsAllowlistedClass(cls)) continue;
+            candidates.push_back(obj);
+        }
+    }
     int destroyed = 0, found = 0;
-    for (int32_t i = 0; i < n; ++i) {
-        void* obj = R::ObjectAt(i);
+    for (void* obj : candidates) {
         if (!obj) continue;
-        // The class filter first: a few pointer compares, and almost nothing in GUObjectArray is an
-        // NPC.
         void* cls = R::ClassOf(obj);
         if (!cls || !coop::npc_sync::IsAllowlistedClass(cls)) continue;
         if (tracked.count(obj) > 0) continue;  // a legitimate host mirror -- KEEP
-        // The liveness guard before any deref.
         if (!R::IsLive(obj)) continue;
-        // CDOs skipped.
         if (R::NameStartsWith(R::NameOf(obj), L"Default__")) continue;
-        // The one caller is npc_adoption::Tick, once per world, after the snapshot is delivered and
-        // every adoption has bound the client's own save kerfur as a mirror (so it is tracked and
-        // kept). Anything still untracked is a ghost: an enemy that escaped the suppressor, or a
-        // save NPC the host's world no longer has (a kerfur turned off after the save, for which no
-        // spawn arrives).
         ++found;
         R::CallFunction(obj, g_k2DestroyFn, nullptr);  // K2_DestroyActor (game thread)
         ++destroyed;
@@ -681,8 +696,8 @@ int DestroyUntrackedClientNpcs() {
     }
     if (found > 0)
         UE_LOGI("npc-mirror[reconcile]: swept %d untracked ghost NPC(s) (scanned %d "
-                "GUObjectArray slots, %zu tracked mirror(s))",
-                destroyed, n, mirrors.size());
+                "slot(s), %zu tracked mirror(s))",
+                destroyed, scanned, mirrors.size());
     return destroyed;
 }
 
@@ -718,14 +733,19 @@ void TickClientNpcs() {
             UE_LOGI("npc-pose: client applying %zu NPC pose(s) (first batch)", batch.size()); }
     }
 
-    // 2. Advance and drive every live mirror every frame. The scratch vector is reused, so the tick
-    // does not allocate.
+    // 2. Advance and drive every live mirror every frame with far-mirror pacing (RAW-114).
+    static uint32_t s_npcClientFrame = 0;
+    const uint32_t frameIdx = s_npcClientFrame++;
+    ue_wrap::FVector viewerPos{};
+    bool haveViewer = false;
+    if (void* lp = coop::players::Registry::Get().Local())
+        haveViewer = ue_wrap::engine::TryGetActorLocation(lp, viewerPos);
     static std::vector<coop::element::Npc*> elems;
     NpcMirrors().Snapshot(elems);
     {
         ue_wrap::ScopedWalkTimer _w{"npc_client:mirrors"};
         for (coop::element::Npc* el : elems)
-            if (el && el->IsMirror()) el->Tick();
+            if (el && el->IsMirror()) el->Tick(frameIdx, viewerPos, haveViewer, &g_pacedSkips);
     }
 
     // 3. The deferred adoption of save-persisted NPCs and the one-shot ghost sweep, both owned by
@@ -742,6 +762,10 @@ void TickClientNpcs() {
 
     // The one-shot kerfur census at quiescence, after both sweeps: reads and logs only.
     { ue_wrap::ScopedWalkTimer _w{"npc_client:kerfur_census"}; coop::kerfur_census::Tick(); }  // one-shot at quiescence; periodic when kerfur_census=1
+}
+
+uint64_t DebugPacedSkips() {
+    return g_pacedSkips;
 }
 
 }  // namespace coop::npc_mirror

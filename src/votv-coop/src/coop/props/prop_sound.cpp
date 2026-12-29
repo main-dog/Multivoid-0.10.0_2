@@ -9,15 +9,21 @@
 #include "ue_wrap/actors/prop.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/sdk_profile.h"
+#include "ue_wrap/core/ufunction_hook.h"
+#include "ue_wrap/facts/function_row.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 
 namespace coop::prop_sound {
 namespace {
 
-namespace R = ue_wrap::reflection;
-namespace P = ue_wrap::profile;
+namespace R  = ue_wrap::reflection;
+namespace P  = ue_wrap::profile;
+namespace UH = ue_wrap::ufunction_hook;
+
+UE_FACT_FN(kRowPropPlaySound2D, "prop_sound", L"GameplayStatics", L"PlaySound2D", Declared);
 
 constexpr uint64_t kMissingAssetRetryMs = 5000;
 
@@ -298,6 +304,80 @@ void PlayInventoryBlipAt(void* worldCtx, const ue_wrap::FVector& loc) {
     void* att = ResolveAttenuation();
     ue_wrap::engine::PlaySoundAtLocation(worldCtx, cue, loc, att, 1.0f, 1.1f);
     UE_LOGI("prop_sound: inventory blip at (%.0f, %.0f, %.0f)", loc.X, loc.Y, loc.Z);
+}
+
+namespace {
+
+void*    g_ps2dFn = nullptr;
+bool     g_ps2dHooked = false;
+int32_t  g_ps2dSoundOff = -1;
+int32_t  g_ps2dVolOff = -1;
+int32_t  g_ps2dPitchOff = -1;
+int      g_remoteAudioDepth = 0;
+void*    g_remoteAudioActor = nullptr;
+bool     g_inRemoteAudioRedirect = false;
+std::atomic<uint64_t> g_remote2dCount{0};
+
+ue_wrap::script_gate::Verdict OnRemotePlaySound2DPre(void* /*ctx*/, void* /*src*/, const uint8_t* parms) {
+    if (g_inRemoteAudioRedirect || g_remoteAudioDepth <= 0 || !parms) return ue_wrap::script_gate::Verdict::Run;
+    void* const actor = g_remoteAudioActor;
+    if (!actor || !R::IsLive(actor)) return ue_wrap::script_gate::Verdict::Run;
+    void* sound = *reinterpret_cast<void* const*>(parms + g_ps2dSoundOff);
+    if (!sound || !R::IsLive(sound)) return ue_wrap::script_gate::Verdict::Run;
+    float vol = 1.0f;
+    float pitch = 1.0f;
+    if (g_ps2dVolOff >= 0) vol = *reinterpret_cast<const float*>(parms + g_ps2dVolOff);
+    if (g_ps2dPitchOff >= 0) pitch = *reinterpret_cast<const float*>(parms + g_ps2dPitchOff);
+    ue_wrap::FVector loc{};
+    if (!ue_wrap::engine::TryGetActorLocation(actor, loc)) return ue_wrap::script_gate::Verdict::Run;
+
+    static CachedAsset sAttSmall;
+    void* att = sAttSmall.GetOrFind(L"att_small", L"SoundAttenuation");
+    if (!att) att = ResolveAttenuation();
+
+    g_inRemoteAudioRedirect = true;
+    ue_wrap::engine::PlaySoundAtLocation(actor, sound, loc, att, vol, pitch);
+    g_inRemoteAudioRedirect = false;
+    g_remote2dCount.fetch_add(1, std::memory_order_relaxed);
+    return ue_wrap::script_gate::Verdict::Cancel;
+}
+
+}  // namespace
+
+void InstallRemoteDeviceAudioHook() {
+    if (g_ps2dHooked) return;
+    const ue_wrap::facts::Resolved fn = ue_wrap::facts::Resolve(kRowPropPlaySound2D);
+    if (!fn) return;
+    g_ps2dSoundOff = R::FindParamOffset(fn.Fn(), L"Sound");
+    g_ps2dVolOff   = R::FindParamOffset(fn.Fn(), L"VolumeMultiplier");
+    g_ps2dPitchOff = R::FindParamOffset(fn.Fn(), L"PitchMultiplier");
+    if (g_ps2dSoundOff < 0) return;
+    if (!UH::InstallPreHook(fn, &OnRemotePlaySound2DPre, /*armed=*/false)) return;
+    g_ps2dFn = fn.Fn();
+    g_ps2dHooked = true;
+    UE_LOGI("prop_sound: PlaySound2D spatialize hook installed (armed only during remote device apply)");
+}
+
+uint64_t RemoteDevice2DSpatializedCount() {
+    return g_remote2dCount.load(std::memory_order_relaxed);
+}
+
+ScopedRemoteDeviceAudio::ScopedRemoteDeviceAudio(void* actor) {
+    if (!g_ps2dHooked || !actor) return;
+    prevActor_ = g_remoteAudioActor;
+    g_remoteAudioActor = actor;
+    active_ = true;
+    if (++g_remoteAudioDepth == 1 && g_ps2dFn)
+        UH::SetArmed(g_ps2dFn, &OnRemotePlaySound2DPre, true);
+}
+
+ScopedRemoteDeviceAudio::~ScopedRemoteDeviceAudio() {
+    if (!active_) return;
+    g_remoteAudioActor = prevActor_;
+    if (--g_remoteAudioDepth <= 0) {
+        g_remoteAudioDepth = 0;
+        if (g_ps2dFn) UH::SetArmed(g_ps2dFn, &OnRemotePlaySound2DPre, false);
+    }
 }
 
 }  // namespace coop::prop_sound

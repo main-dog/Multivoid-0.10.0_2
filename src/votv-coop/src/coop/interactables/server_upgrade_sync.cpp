@@ -68,7 +68,7 @@ bool g_saidCap = false;      // a server list past the wire's cap, said once
 // CLIENT: the upgrade this peer's last take-out handed over, and the box it came from, so a refusal of that
 // take-out removes exactly it.
 ue_wrap::CachedObjRef g_handed;
-int32_t g_handedBox = -1;
+uint64_t g_handedKeyHash = 0;
 
 // The actor in the local player's hand, or null.
 void* HeldActor() {
@@ -77,46 +77,57 @@ void* HeldActor() {
     return (pawn && ue_wrap::engine::ReadMainPlayerGrabState(pawn, gs)) ? gs.mainHand : nullptr;
 }
 
-// Every box's level in servers[] order, capped at the wire's box count. False before the servers resolve.
-bool ReadLevels(ServerUpgradeStatePayload& p) {
+// Every box's level as DeviceKeyHash entries (RAW-314).
+struct UpgradeEntry { uint64_t keyHash; uint8_t level; };
+bool ReadLevels(std::vector<UpgradeEntry>& out) {
+    out.clear();
     std::vector<void*> servers;
     if (SB::ReadServers(servers) == 0) return false;
-    const size_t n = servers.size() < static_cast<size_t>(coop::net::kServerUpgradeBoxes)
-                         ? servers.size() : static_cast<size_t>(coop::net::kServerUpgradeBoxes);
+    const size_t n = servers.size() < 256 ? servers.size() : 256;
     if (n < servers.size() && !g_saidCap) {
         g_saidCap = true;
-        UE_LOGW("server_upgrade: %zu servers, past the wire's %d -- the ones after it are not carried", servers.size(),
-                coop::net::kServerUpgradeBoxes);
+        UE_LOGW("server_upgrade: %zu servers, past cap 256 -- excess ignored", servers.size());
     }
-    p.count = static_cast<uint8_t>(n);
     for (size_t i = 0; i < n; ++i) {
+        if (!servers[i] || !R::IsLive(servers[i])) continue;
+        const uint64_t kh = SB::DeviceKeyHash(servers[i]);
         int32_t lvl = 0;
-        if (!SB::ReadUpgrades(servers[i], lvl)) return false;
-        p.levels[i] = static_cast<uint8_t>(lvl < 0 ? 0 : (lvl > SB::kMaxUpgrades ? SB::kMaxUpgrades : lvl));
+        if (kh == 0 || !SB::ReadUpgrades(servers[i], lvl)) continue;
+        out.push_back({kh, static_cast<uint8_t>(lvl < 0 ? 0 : (lvl > SB::kMaxUpgrades ? SB::kMaxUpgrades : lvl))});
     }
-    return true;
+    return !out.empty();
 }
 
 void HostBroadcastCanonical(coop::net::Session* s, int onlySlot = -1) {
-    ServerUpgradeStatePayload p{};
-    p.op = kOpCanonical;
-    if (!ReadLevels(p)) return;
-    if (onlySlot >= 0)
-        s->SendReliableToSlot(onlySlot, coop::net::ReliableKind::ServerUpgradeState, &p, sizeof(p));
-    else
-        s->SendReliable(coop::net::ReliableKind::ServerUpgradeState, &p, sizeof(p));
+    std::vector<UpgradeEntry> entries;
+    if (!ReadLevels(entries)) return;
+    const size_t cap = static_cast<size_t>(coop::net::kServerUpgradePageCap);
+    const uint8_t pageCount = static_cast<uint8_t>(entries.empty() ? 1 : (entries.size() + cap - 1) / cap);
+    for (uint8_t pg = 0; pg < pageCount; ++pg) {
+        ServerUpgradeStatePayload p{};
+        p.op = kOpCanonical;
+        p.page = pg;
+        p.pageCount = pageCount;
+        const size_t start = static_cast<size_t>(pg) * cap;
+        const size_t n = start < entries.size() ? (entries.size() - start < cap ? entries.size() - start : cap) : 0;
+        p.count = static_cast<uint8_t>(n);
+        for (size_t i = 0; i < n; ++i) {
+            p.entries[i].keyHash = entries[start + i].keyHash;
+            p.entries[i].level = entries[start + i].level;
+        }
+        if (onlySlot >= 0)
+            s->SendReliableToSlot(onlySlot, coop::net::ReliableKind::ServerUpgradeState, &p, sizeof(p));
+        else
+            s->SendReliable(coop::net::ReliableKind::ServerUpgradeState, &p, sizeof(p));
+    }
 }
 
-// A refused op goes back to its author with the canonical behind it: the author's box left the canonical
-// when its verb ran, and adopting it brings the two together again. MTA answers a refused element-data
-// change the same way, with the server's value to that player alone
-// (reference/mtasa-blue/Server/mods/deathmatch/logic/CGame.cpp:2779, Packet_CustomData).
-void SendDeny(coop::net::Session* s, uint8_t author, uint8_t refused, uint8_t box) {
+void SendDeny(coop::net::Session* s, uint8_t author, uint8_t refused, uint64_t keyHash) {
     if (author == 0 || author >= coop::net::kMaxPeers) return;
     ServerUpgradeStatePayload d{};
     d.op = kOpDeny;
     d.refused = refused;
-    d.box = box;
+    d.targetKeyHash = keyHash;
     s->SendReliableToSlot(author, coop::net::ReliableKind::ServerUpgradeState, &d, sizeof(d));
     HostBroadcastCanonical(s, author);
 }
@@ -124,19 +135,19 @@ void SendDeny(coop::net::Session* s, uint8_t author, uint8_t refused, uint8_t bo
 bool AdoptCanonical(const ServerUpgradeStatePayload& p) {
     std::vector<void*> servers;
     if (SB::ReadServers(servers) == 0) return false;
-    size_t n = p.count;
-    if (n > servers.size()) n = servers.size();
-    if (n > static_cast<size_t>(coop::net::kServerUpgradeBoxes)) n = coop::net::kServerUpgradeBoxes;
+    const uint8_t n = p.count <= coop::net::kServerUpgradePageCap ? p.count : coop::net::kServerUpgradePageCap;
     int changed = 0;
-    for (size_t i = 0; i < n; ++i) {
+    for (uint8_t i = 0; i < n; ++i) {
+        void* sb = SB::FindByDeviceKeyHash(p.entries[i].keyHash);
+        if (!sb) continue;
         int32_t cur = 0;
-        if (!SB::ReadUpgrades(servers[i], cur) || cur == p.levels[i]) continue;
-        if (SB::WriteUpgrades(servers[i], p.levels[i])) ++changed;
+        if (!SB::ReadUpgrades(sb, cur) || cur == p.entries[i].level) continue;
+        if (SB::WriteUpgrades(sb, p.entries[i].level)) ++changed;
     }
     ++g_adopted;
     if (changed)
-        UE_LOGI("server_upgrade: canonical adopted -- %d box(es) moved (n=%llu)", changed,
-                static_cast<unsigned long long>(g_adopted));
+        UE_LOGI("server_upgrade: canonical page %u/%u adopted -- %d box(es) moved (n=%llu)",
+                p.page, p.pageCount, changed, static_cast<unsigned long long>(g_adopted));
     return true;
 }
 
@@ -178,31 +189,30 @@ void OnVerbPost(const sg::Call& call) {
         if (outer.box == f.box) outer.before = live;
     auto* s = g_session.load(std::memory_order_acquire);
     if (!s || !s->connected()) return;
-    const int32_t idx = SB::IndexOf(f.box);
+    const uint64_t kh = SB::DeviceKeyHash(f.box);
     if (s->role() == coop::net::Role::Host) {
-        UE_LOGI("server_upgrade: host box=%d %d -> %d at its verb -- canonical broadcast", idx, f.before, live);
+        UE_LOGI("server_upgrade: host box=0x%llX %d -> %d at its verb -- canonical broadcast",
+                static_cast<unsigned long long>(kh), f.before, live);
         HostBroadcastCanonical(s);
         return;
     }
-    if (idx < 0 || idx >= coop::net::kServerUpgradeBoxes) {
-        UE_LOGW("server_upgrade: a box moved %d -> %d but is not in the first %d of the server list -- not sent",
-                f.before, live, coop::net::kServerUpgradeBoxes);
+    if (kh == 0) {
+        UE_LOGW("server_upgrade: a box moved %d -> %d but has empty DeviceKey -- not sent", f.before, live);
         return;
     }
     ServerUpgradeStatePayload p{};
     p.op = live > f.before ? kOpInstall : kOpTakeOut;
-    p.box = static_cast<uint8_t>(idx);
+    p.targetKeyHash = kh;
     if (p.op == kOpTakeOut) {
-        // The take-out's "quick hold object" puts a new upgrade in a free hotbar slot and selects it, so it stands
-        // in the main hand; with no free slot the game destroys it.
         void* held = HeldActor();
         g_handed.Reset();
         if (held && held != f.heldBefore && SB::IsUpgradeClass(R::ClassOf(held))) g_handed.Set(held);
-        g_handedBox = idx;
+        g_handedKeyHash = kh;
     }
     s->SendReliableToSlot(0, coop::net::ReliableKind::ServerUpgradeState, &p, sizeof(p));
-    UE_LOGI("server_upgrade: local %s box=%d (%d -> %d) -- op to host", p.op == kOpInstall ? "INSTALL" : "TAKE-OUT",
-            idx, f.before, live);
+    UE_LOGI("server_upgrade: local %s box=0x%llX (%d -> %d) -- op to host",
+            p.op == kOpInstall ? "INSTALL" : "TAKE-OUT",
+            static_cast<unsigned long long>(kh), f.before, live);
 }
 
 void RecordDeny(uint8_t sender) {
@@ -219,13 +229,14 @@ void RecordDeny(uint8_t sender) {
 // consumes a held upgrade: its hand actor destroyed, and the game's holdActorDestroy_main takes it from its hotbar
 // slot. Once out of the hand (dropped into the world before the refusal landed) the host reaps its birth, and here
 // the untracked upgrades in reach of this player go.
-void ClientRemoveTakeOutGhost(uint8_t box) {
-    void* handed = (g_handedBox == box) ? g_handed.Get() : nullptr;
+void ClientRemoveTakeOutGhost(uint64_t keyHash) {
+    void* handed = (g_handedKeyHash == keyHash) ? g_handed.Get() : nullptr;
     g_handed.Reset();
-    g_handedBox = -1;
+    g_handedKeyHash = 0;
     if (handed && handed == HeldActor()) {
         ue_wrap::engine::DestroyActor(handed);
-        UE_LOGW("server_upgrade: take-out at box=%u refused by the host -- the upgrade it handed over removed", box);
+        UE_LOGW("server_upgrade: take-out at box=0x%llX refused by the host -- the upgrade it handed over removed",
+                static_cast<unsigned long long>(keyHash));
         return;
     }
     void* pawn = coop::players::Registry::Get().Local();
@@ -243,24 +254,18 @@ void ClientRemoveTakeOutGhost(uint8_t box) {
         coop::prop_lifecycle::DestroyLocalProp(obj, /*deferred*/ true);
         ++x->swept;
     }, &ctx);
-    UE_LOGW("server_upgrade: take-out at box=%u refused by the host -- swept %d untracked upgrade(s) in reach", box,
-            ctx.swept);
+    UE_LOGW("server_upgrade: take-out at box=0x%llX refused by the host -- swept %d untracked upgrade(s) in reach",
+            static_cast<unsigned long long>(keyHash), ctx.swept);
 }
 
 void HostApplyOp(coop::net::Session* s, const ServerUpgradeStatePayload& p, uint8_t senderSlot) {
-    std::vector<void*> servers;
-    if (SB::ReadServers(servers) == 0) {
-        // Nothing to answer with: its author's box stays where its verb left it until the next canonical.
-        UE_LOGW("server_upgrade: host op=%u box=%u from slot %u declined (servers unresolved)", p.op, p.box,
-                senderSlot);
-        return;
-    }
-    if (p.box >= servers.size()) {
-        UE_LOGW("server_upgrade: host op=%u box=%u from slot %u -- no such box, refused", p.op, p.box, senderSlot);
+    void* box = SB::FindByDeviceKeyHash(p.targetKeyHash);
+    if (!box) {
+        UE_LOGW("server_upgrade: host op=%u box=0x%llX from slot %u -- no such box, refused",
+                p.op, static_cast<unsigned long long>(p.targetKeyHash), senderSlot);
         HostBroadcastCanonical(s, senderSlot);
         return;
     }
-    void* box = servers[p.box];
     int32_t lvl = 0;
     if (!SB::ReadUpgrades(box, lvl)) {
         HostBroadcastCanonical(s, senderSlot);
@@ -268,9 +273,7 @@ void HostApplyOp(coop::net::Session* s, const ServerUpgradeStatePayload& p, uint
     }
     if (p.op == kOpInstall) {
         if (lvl >= SB::kMaxUpgrades || g_debugRefuse) {
-            // Two peers installed into one box at its last free place and this op came second: refuse and
-            // refund the upgrade where its author stands; the host's spawn watcher expresses it to every peer.
-            SendDeny(s, senderSlot, p.op, p.box);
+            SendDeny(s, senderSlot, p.op, p.targetKeyHash);
             ++g_hostCounts.refused;
             ue_wrap::FVector at{};
             coop::RemotePlayer* rp = coop::players::Registry::Get().Puppet(senderSlot);
@@ -281,33 +284,37 @@ void HostApplyOp(coop::net::Session* s, const ServerUpgradeStatePayload& p, uint
                 placed = true;
             }
             void* refund = placed ? SB::SpawnUpgradeProp(at) : nullptr;
-            UE_LOGW("server_upgrade: install box=%u from slot %u -- %s, denied + refund %s", p.box, senderSlot,
-                    g_debugRefuse ? "the refusal probe" : "the box is full", refund ? "spawned" : "NOT spawned (item lost)");
+            UE_LOGW("server_upgrade: install box=0x%llX from slot %u -- %s, denied + refund %s",
+                    static_cast<unsigned long long>(p.targetKeyHash), senderSlot,
+                    g_debugRefuse ? "the refusal probe" : "the box is full",
+                    refund ? "spawned" : "NOT spawned (item lost)");
             return;
         }
         ++lvl;
     } else {
         if (lvl <= 0 || g_debugRefuse) {
-            // Raced: the box was emptied first. Its author's handed-over prop is a ghost.
             RecordDeny(senderSlot);
-            SendDeny(s, senderSlot, p.op, p.box);
+            SendDeny(s, senderSlot, p.op, p.targetKeyHash);
             ++g_hostCounts.refused;
-            UE_LOGW("server_upgrade: take-out box=%u from slot %u -- %s, deny sent", p.box, senderSlot,
+            UE_LOGW("server_upgrade: take-out box=0x%llX from slot %u -- %s, deny sent",
+                    static_cast<unsigned long long>(p.targetKeyHash), senderSlot,
                     g_debugRefuse ? "the refusal probe" : "raced (the box is empty)");
             return;
         }
         --lvl;
     }
     if (!SB::WriteUpgrades(box, lvl)) {
-        UE_LOGW("server_upgrade: host write failed -- op=%u box=%u not applied", p.op, p.box);
+        UE_LOGW("server_upgrade: host write failed -- op=%u box=0x%llX not applied",
+                p.op, static_cast<unsigned long long>(p.targetKeyHash));
         HostBroadcastCanonical(s, senderSlot);
         return;
     }
     HostBroadcastCanonical(s);
     if (p.op == kOpInstall) ++g_hostCounts.installs;
     else ++g_hostCounts.takeOuts;
-    UE_LOGI("server_upgrade: host applied %s box=%u from slot %u -> %d -- canonical broadcast",
-            p.op == kOpInstall ? "install" : "take-out", p.box, senderSlot, lvl);
+    UE_LOGI("server_upgrade: host applied %s box=0x%llX from slot %u -> %d -- canonical broadcast",
+            p.op == kOpInstall ? "install" : "take-out",
+            static_cast<unsigned long long>(p.targetKeyHash), senderSlot, lvl);
 }
 
 }  // namespace
@@ -353,10 +360,10 @@ void OnState(const ServerUpgradeStatePayload& p, uint8_t senderSlot) {
     case kOpDeny:
         if (isHost || senderSlot != 0) return;
         if (p.refused == kOpInstall)
-            UE_LOGW("server_upgrade: install box=%u refused by the host -- its refund comes from the host",
-                    p.box);
+            UE_LOGW("server_upgrade: install box=0x%llX refused by the host -- its refund comes from the host",
+                    static_cast<unsigned long long>(p.targetKeyHash));
         else
-            ClientRemoveTakeOutGhost(p.box);
+            ClientRemoveTakeOutGhost(p.targetKeyHash);
         return;
     case kOpInstall:
     case kOpTakeOut:
@@ -406,7 +413,7 @@ void DebugRefuseOps(bool on) {
 void OnDisconnect() {
     g_inFlight.clear();
     g_handed.Reset();
-    g_handedBox = -1;
+    g_handedKeyHash = 0;
     g_haveParked = false;
     for (auto& d : g_denies) d = DenyRec{};
     g_adopted = 0;

@@ -25,7 +25,7 @@ namespace {
 // The wire block is the contiguous tail of AtvStatePayload -- pinned here so the memcpy-based
 // idle gate cannot drift from the struct silently.
 constexpr size_t kCondOff = offsetof(coop::net::AtvStatePayload, tiresDurability);
-constexpr size_t kCondBytes = sizeof(coop::net::AtvStatePayload) - kCondOff;
+constexpr size_t kCondBytes = offsetof(coop::net::AtvStatePayload, rig) - kCondOff;
 static_assert(kCondBytes == 68, "the condition block must be 68 bytes (and AtvEntry::lastSentCond with it)");
 
 // Change-edge quanta -- purely visual, not correctness bounds. Dirt domain is
@@ -137,18 +137,12 @@ void ApplyPayload(coop::atv_sync::AtvEntry& e, const coop::net::AtvStatePayload&
     if (!e.condExpressedSeeded || e.condExpressedActor != actor) {
         AC::Snapshot seeded;
         if (!AC::Read(actor, seeded)) {
-            // Cannot establish a baseline -> writing accumulators is still safe (values,
-            // no verbs), but no verb may fire against an unknown rig state. Retry next apply.
+            // Retry on the next block before writing anything.
             // Say so once -- a permanently unreadable receiver actor must not
             // look healthy in the counters.
             static bool warned = false;
             if (!warned) { warned = true;
-                UE_LOGW("atv_condition: receiver actor unreadable at seed -- values-only "
-                        "applies until it reads (no verbs will fire)"); }
-            AC::Snapshot in;
-            PayloadToSnapshot(p, in);
-            AC::WriteAccumulators(actor, in);
-            g_applied.fetch_add(1, std::memory_order_relaxed);
+                UE_LOGW("atv_condition: receiver actor unreadable at seed -- waiting for a complete read"); }
             return;
         }
         e.condExpressed = seeded;
@@ -188,7 +182,8 @@ void ApplyPayload(coop::atv_sync::AtvEntry& e, const coop::net::AtvStatePayload&
     if (!fromHost || fromSyncer) {
         auto c01  = [](float& v) { if (v < 0.f) v = 0.f; else if (v > 1.f)   v = 1.f; };
         auto c100 = [](float& v) { if (v < 0.f) v = 0.f; else if (v > 100.f) v = 100.f; };
-        for (int i = 0; i < 4; ++i) { c100(in.dur[i]); c01(in.dirt[i]); }
+        for (int i = 0; i < 4; ++i) { c100(in.dur[i]); c01(in.dirt[i]); in.fixes[i] = AC::BoundedFixes(in.fixes[i]); }
+        in.spareFixes = AC::BoundedFixes(in.spareFixes);
         c01(in.bodyDirt); c100(in.spareDur); c01(in.spareDirt); c100(in.fuel);
         if (in.health < -1.f) in.health = -1.f; else if (in.health > 100.f) in.health = 100.f;
         if (in.battery < 0.f) in.battery = -1.f; else if (in.battery > 100.f) in.battery = 100.f;
@@ -209,7 +204,9 @@ void ApplyPayload(coop::atv_sync::AtvEntry& e, const coop::net::AtvStatePayload&
     const bool groupSpare = (applyPresence && in.hasSpare != ex.hasSpare) ||
                             in.spareFixes != ex.spareFixes ||
                             std::fabs(in.spareDirt - ex.spareDirt) > kDirtEps;
-    const bool groupHealth = std::fabs(in.health - ex.health) > kHealthEps;
+    const bool groupHealth = std::fabs(in.health - ex.health) > kHealthEps ||
+                             (in.health <= 0.f) != (ex.health <= 0.f);
+    const bool runEdge = (in.health <= 0.f) != (ex.health <= 0.f) || (in.fuel <= 0.f) != (ex.fuel <= 0.f);
 
     if (!applyPresence && presenceDiffers) {
         // Counted and visible: a client syncer's presence claim is not consumed. A wheel its copy
@@ -224,11 +221,11 @@ void ApplyPayload(coop::atv_sync::AtvEntry& e, const coop::net::AtvStatePayload&
     }
 
     // Fields first, always: values are cheap truth; verbs are the gated part.
-    AC::WriteAccumulators(actor, in);
-    if (applyPresence && presenceDiffers)
-        AC::WritePresence(actor, in.mask, in.hasSpare);
+    if (!AC::WriteAccumulators(actor, in)) return;
+    if (applyPresence && presenceDiffers && !AC::WritePresence(actor, in.mask, in.hasSpare)) return;
     g_applied.fetch_add(1, std::memory_order_relaxed);
     ApplyBattery(actor, in.battery, applyPresence);
+    if (!runEdge || AC::CallVerb(actor, AC::Verb::CheckRunout)) e.condExpressed.fuel = in.fuel;
 
     if (!(groupTires || groupDirt || groupSpare || groupHealth)) return;
 
@@ -300,12 +297,14 @@ void ApplyPayload(coop::atv_sync::AtvEntry& e, const coop::net::AtvStatePayload&
 bool CondChangedSinceLastSend(const coop::atv_sync::AtvEntry& e,
                               const coop::net::AtvStatePayload& p) {
     if (!e.haveLastSentCond) return true;
+    if (e.lastSentControls != ((p.driveBits & 7) | ((p.stateBits & 2) << 2))) return true;
     return std::memcmp(e.lastSentCond,
                        reinterpret_cast<const uint8_t*>(&p) + kCondOff, kCondBytes) != 0;
 }
 
 void NoteSent(coop::atv_sync::AtvEntry& e, const coop::net::AtvStatePayload& p) {
     std::memcpy(e.lastSentCond, reinterpret_cast<const uint8_t*>(&p) + kCondOff, kCondBytes);
+    e.lastSentControls = (p.driveBits & 7) | ((p.stateBits & 2) << 2);
     e.haveLastSentCond = true;
 }
 

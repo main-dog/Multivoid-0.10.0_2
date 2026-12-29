@@ -81,12 +81,30 @@ void* PlayerOf(void* tv) {
     return (player && R::IsLive(player)) ? player : nullptr;
 }
 
+int32_t ChannelOf(void* tv) {
+    if (!tv || !R::IsLive(tv)) return -1;
+    const int32_t off = Off(tv, L"channel");
+    if (off < 0) return -1;
+    return *reinterpret_cast<const int32_t*>(reinterpret_cast<const uint8_t*>(tv) + off);
+}
+
 bool TakeAnyChannel(void* tv) {
+    if (!tv || !R::IsLive(tv)) return false;
     if (PlayerOf(tv)) return true;
     void* fn = Fn(tv, L"useChannel");
     if (!fn) return false;
-    // useChannel leaves the set without a player when the gamemode says the channel is busy.
+    // RAW-682: avoid calling useChannel on a channel already held by another live TV/radio,
+    // which would close the shared MediaPlayer mid-playback.
+    bool busy[kChannels]{};
+    for (void* other : FindAll()) {
+        if (other == tv || !other || !R::IsLive(other)) continue;
+        if (!PlayerOf(other)) continue;
+        const int32_t ch = ChannelOf(other);
+        if (ch >= 0 && ch < kChannels) busy[ch] = true;
+    }
+    // Pass 1: try only unoccupied channels.
     for (int32_t channel = 0; channel < kChannels; ++channel) {
+        if (busy[channel]) continue;
         ue_wrap::ParamFrame f(fn);
         if (!f.valid() || !f.Set<int32_t>(L"Channel", channel) || !ue_wrap::Call(tv, f)) return false;
         if (PlayerOf(tv)) return true;
@@ -95,6 +113,7 @@ bool TakeAnyChannel(void* tv) {
 }
 
 bool OpenLink(void* tv, const std::wstring& name, const std::wstring& link) {
+    if (!tv || !R::IsLive(tv)) return false;
     void* fn = Fn(tv, L"openLink");
     if (!fn) return false;
     ue_wrap::ParamFrame f(fn);
@@ -134,7 +153,8 @@ bool ReadOpenLinkArgs(void* function, const unsigned char* locals, std::wstring*
 }
 
 bool ReadCurrent(void* tv, std::wstring* name, std::wstring* link, bool* isUrl) {
-    const int32_t off = tv ? Off(tv, L"Data") : -1;
+    if (!tv || !R::IsLive(tv)) return false;
+    const int32_t off = Off(tv, L"Data");
     if (off < 0) return false;
     const uint8_t* base = reinterpret_cast<const uint8_t*>(tv);
     if (name) *name = ue_wrap::field_io::ReadFStringAt(base, off + kNameOff);

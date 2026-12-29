@@ -4,6 +4,7 @@
 
 #include "ue_wrap/core/component_calls.h"
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/core/object_index.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/devices/appliance.h"  // IsOven
 
@@ -47,8 +48,12 @@ void* Screen(void* oven, bool* out[5]) {
 
 std::vector<void*> FindOvens() {
     std::vector<void*> out;
-    for (void* o : R::FindObjectsByClass(L"kitchen_C"))
-        if (o && R::IsLive(o) && !R::NameStartsWith(R::NameOf(o), L"Default__")) out.push_back(o);
+    void* cls = object_index::ClassByName(L"kitchen_C");
+    if (!cls) return out;
+    object_index::ForEachInstance(cls, [](void* raw, void* o, int32_t) {
+        if (!o || !R::IsLive(o) || R::NameStartsWith(R::NameOf(o), L"Default__")) return;
+        static_cast<std::vector<void*>*>(raw)->push_back(o);
+    }, &out);
     return out;
 }
 

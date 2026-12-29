@@ -15,6 +15,7 @@
 #include "coop/player/players_registry.h"   // Registry::Local / LocalPeerId
 
 #include "ue_wrap/devices/atv.h"
+#include "ue_wrap/devices/atv_passenger.h"
 #include "ue_wrap/engine/engine.h"          // ReleaseMainPlayerGrabIfHolding
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/reflection.h"
@@ -50,6 +51,12 @@ uint8_t NextSeq() {
 void ReadLocalBody(AtvEntry& e, void* localPlayer) {
     const bool wasCarrying = e.localCarrying;
     e.localSeated = IsLocalOccupant(e.actor, localPlayer);
+    if (e.localSeated && ue_wrap::atv_passenger::HasDeck(e.actor) && A::GetHealth(e.actor) <= 0.f &&
+        NowMs() >= e.yieldRetryMs) {
+        // Keep sentSeated until the ordinary leave edge has been processed.
+        if (A::Dismount(e.actor)) e.localSeated = IsLocalOccupant(e.actor, localPlayer);
+        e.yieldRetryMs = e.localSeated ? NowMs() + kRetryMs : 0;
+    }
     e.localCarrying = !e.localSeated && IsLocalGrabber(e.actor, localPlayer);   // seated or carrying, never both
     if (e.localCarrying && !wasCarrying) e.takeoverDue = true;
     else if (!e.localCarrying) e.takeoverDue = false;

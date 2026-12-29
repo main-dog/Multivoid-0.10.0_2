@@ -87,4 +87,7 @@ int DestroyUntrackedClientNpcs();
 // or with no mirrors. Every gameplay tick on the game thread.
 void TickClientNpcs();
 
+// B15.2 (RAW-114): count of engine mirror writes skipped due to distance pacing.
+uint64_t DebugPacedSkips();
+
 }  // namespace coop::npc_mirror

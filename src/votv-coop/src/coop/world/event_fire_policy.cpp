@@ -107,7 +107,7 @@ const NoReplayRow kNoReplayRows[] = {
     { "soltoClean", "world-actor lane (eventer EX-catch; soltomiaCleaning_C is a husk on a client: its begin play, box overlap and destroy are refused, the ATV, doors and sponge come from the host's lanes, and solto_sync shows it and plays its leaving on the host's cues)" },
     { "salt", "world-actor lane (eventer EX-catch; saltpile_C has no body but the dispatcher's dropHeart, so a client's copy is inert; the heart rides the prop lane)" },
     { "rozitalHole", "the hole's room, kavotias and igetis: mirrored; its props: prop lane" },
-    { "dreambase", "save-actor spawn (no lane)" },
+    { "dreambase", "world-actor lane (dreamer_dreambase_C, adopts the loaded save twin)" },
     { "fallbody_0", "world-actor lane for the ufoDropper_body_C saucer (eventer EX-catch); the drop rides the prop lane" },
     { "fallbody_1", "world-actor lane for the ufoDropper_body_C saucer (eventer EX-catch); the drop rides the prop lane" },
     { "fallcar_0", "world-actor lane for the ufoDropper_car_C saucer (eventer EX-catch); the drop rides the prop lane" },
@@ -137,13 +137,20 @@ const NoReplayRow kNoReplayRows[] = {
 
 // The interaction rows: the row's entire effect is the prank special, host-local RNG.
 static bool IsPrankRow(const std::string& n) {
-    return n.rfind("arirInteraction_", 0) == 0;
+    constexpr char prefix[] = "arirInteraction_";
+    return _strnicmp(n.c_str(), prefix, sizeof(prefix) - 1) == 0;
 }
 
 // An event's name is an FName, which renders in whichever casing the process registered first ("Console" for the
 // row "console"), so a row is matched without regard to case.
 static bool SameName(const std::string& name, const char* row) {
     return _stricmp(name.c_str(), row) == 0;
+}
+
+std::string ReplayKey(std::string name) {
+    for (char& c : name)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+    return name;
 }
 
 int ReplayVerdict(const std::string& name, const char** laneOut) {

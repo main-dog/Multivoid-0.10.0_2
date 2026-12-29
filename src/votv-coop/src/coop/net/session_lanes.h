@@ -130,7 +130,7 @@ constexpr bool IsClientRelayableReliableKind(ReliableKind k) {
     case ReliableKind::GarageDoorState:   // symmetric
     case ReliableKind::ApplianceState:    // symmetric
     case ReliableKind::OvenRepairState:   // symmetric, one way
-    case ReliableKind::OvenProgressState: // symmetric, bits only ever raised
+    // OvenProgressState is host-judged (RAW-040): client sends to host, host validates reach & re-broadcasts.
     case ReliableKind::TvLink:            // symmetric, the last address wins
     case ReliableKind::LockerDoorState:   // symmetric
     // DeskState is not relayable: adopt-only, host to joiner; live desk input rides DeskInput.
@@ -196,6 +196,7 @@ inline bool IsPreWorldSendableKind(ReliableKind k) {
     case ReliableKind::NameplateChange:
     // The nick colour: the same family, a per-slot atomic store.
     case ReliableKind::NickColorChange:
+    case ReliableKind::NickChange:
     case ReliableKind::SaveTransferRequest:
     case ReliableKind::SaveTransferBegin:
     case ReliableKind::SaveTransferChunk:

@@ -4,9 +4,11 @@
 
 #include "ue_wrap/devices/lightswitch.h"
 
+#include "ue_wrap/core/cached_obj_ref.h"
 #include "ue_wrap/core/call.h"
 #include "ue_wrap/core/field_io.h"
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/core/object_index.h"
 #include "ue_wrap/core/reflection.h"
 
 #include <atomic>
@@ -19,63 +21,63 @@ namespace R = reflection;
 
 std::atomic<bool> g_resolved{false};
 
-void*   g_rootCls    = nullptr;  // trigger_lightRoot_C UClass
-int32_t g_keyOff     = -1;       // AtriggerBase_C::Key
-int32_t g_isActiveOff = -1;      // trigger_lightRoot_C::IsActive
-void*   g_runTriggerFn = nullptr;// runTrigger(owner, index) -- index 1/2 are the ABSOLUTE setters
-void*   g_setActiveFn = nullptr; // setActive(bool) -- the group's breaker verb
-int32_t g_breakerOff  = -1;      // trigger_lightRoot_C::active, the breaker (distinct from IsActive)
+// Q-08: CachedObjRef so world reloads never hold stale UClass* / UFunction* pointers.
+CachedObjRef g_rootClsRef;
+int32_t g_keyOff      = -1;
+int32_t g_isActiveOff = -1;
+int32_t g_breakerOff  = -1;
 
-// --- The light SWITCH (Alightswitch_C) ---
-std::atomic<bool> g_swResolved{false};
-void*   g_swCls   = nullptr;  // lightswitch_C UClass
-int32_t g_swKeyOff = -1;      // AtriggerBase_C::Key (shared base offset)
-int32_t g_swAOff  = -1;       // Alightswitch_C::A (the flip bool)
-void*   g_useFn   = nullptr;  // use()
-int32_t g_objectsOff = -1;    // triggerBase_C::objects (TArray<UObject*>): objects[0] is the switch's group
+CachedObjRef g_swClsRef;
+int32_t g_swKeyOff    = -1;
+int32_t g_swAOff      = -1;
+int32_t g_objectsOff  = -1;
+
+void* RootClass() {
+    void* cls = g_rootClsRef.Get();
+    if (!cls) {
+        cls = object_index::ClassByName(L"trigger_lightRoot_C");
+        if (!cls) cls = R::FindClass(L"trigger_lightRoot_C");
+        if (cls) g_rootClsRef.Set(cls);
+    }
+    return cls;
+}
+
+void* SwitchClass() {
+    void* cls = g_swClsRef.Get();
+    if (!cls) {
+        cls = object_index::ClassByName(L"lightswitch_C");
+        if (!cls) cls = R::FindClass(L"lightswitch_C");
+        if (cls) g_swClsRef.Set(cls);
+    }
+    return cls;
+}
 
 }  // namespace
 
 bool EnsureResolved() {
-    if (g_resolved.load(std::memory_order_acquire)) return true;
-
-    void* rootCls = R::FindClass(L"trigger_lightRoot_C");
+    void* rootCls = RootClass();
     if (!rootCls) return false;
-
-    void* setActiveFn = R::FindFunction(rootCls, L"SetActive");
-    if (!setActiveFn) {
-        UE_LOGW("lightswitch: SetActive UFunction not found -- not ready");
-        return false;
-    }
-    // Key is declared on the trigger base, which the property lookup climbs to.
+    if (g_keyOff >= 0 && g_isActiveOff >= 0) return true;
     const int32_t keyOff = R::FindPropertyOffset(rootCls, L"Key");
-    if (keyOff < 0) UE_LOGE("lightswitch: 'Key' not found by name -- light groups carry no key, so none is synced");
     const int32_t isActiveOff = R::FindPropertyOffset(rootCls, L"IsActive");
-    if (isActiveOff < 0) UE_LOGE("lightswitch: 'IsActive' not found by name -- a light group's state is not read");
-    // `active` (the breaker) and `IsActive` (the live state) are two separate FBoolProperties, and
-    // FName lookup ignores case, so these two names resolve two fields. Read only: the breaker is
-    // set through the group's own setActive.
-    g_breakerOff  = R::FindPropertyOffset(rootCls, L"Active");
-    g_setActiveFn = setActiveFn;
-    void* runTriggerFn = R::FindFunction(rootCls, L"runTrigger");
-    if (!runTriggerFn) UE_LOGW("lightswitch: runTrigger UFunction not found -- absolute group apply disabled");
-    g_runTriggerFn = runTriggerFn;
-
-    g_rootCls     = rootCls;
-    g_keyOff      = keyOff;
+    g_breakerOff = R::FindPropertyOffset(rootCls, L"Active");
+    if (keyOff < 0 || isActiveOff < 0) return false;
+    g_keyOff = keyOff;
     g_isActiveOff = isActiveOff;
     g_resolved.store(true, std::memory_order_release);
-    UE_LOGI("lightswitch: resolved trigger_lightRoot_C=%p Key@0x%04X IsActive@0x%04X SetActive=%p",
-            rootCls, keyOff, isActiveOff, setActiveFn);
+    UE_LOGI("lightswitch: resolved trigger_lightRoot_C=%p Key@0x%04X IsActive@0x%04X (CachedObjRef Q-08)",
+            rootCls, keyOff, isActiveOff);
     return true;
 }
 
 
 bool IsLightRoot(void* obj) {
-    if (!obj || !g_rootCls) return false;
+    if (!obj || !R::IsLive(obj)) return false;
+    void* rootCls = RootClass();
+    if (!rootCls) return false;
     void* cls = R::ClassOf(obj);
     if (!cls) return false;
-    void* bases[1] = { g_rootCls };
+    void* bases[1] = { rootCls };
     return R::IsDescendantOfAny(cls, bases, 1);
 }
 
@@ -96,29 +98,27 @@ bool TryReadActive(void* root, bool& on) {
 // --- The light SWITCH (Alightswitch_C) ---
 
 bool EnsureSwitchResolved() {
-    if (g_swResolved.load(std::memory_order_acquire)) return true;
-    void* cls = R::FindClass(L"lightswitch_C");
+    void* cls = SwitchClass();
     if (!cls) return false;
-    // Key and objects are declared on the trigger base, which the property lookup climbs to.
-    void* useFn = R::FindFunction(cls, L"use");
-    if (!useFn) { UE_LOGW("lightswitch: switch use() UFunction not found -- not ready"); return false; }
+    if (g_swKeyOff >= 0 && g_swAOff >= 0) return true;
     const int32_t keyOff = R::FindPropertyOffset(cls, L"Key");
-    if (keyOff < 0) UE_LOGE("lightswitch: switch 'Key' not found by name -- switches carry no key, so none is synced");
     const int32_t aOff = R::FindPropertyOffset(cls, L"A");
-    if (aOff < 0) UE_LOGE("lightswitch: switch 'A' not found by name -- a switch's flip is not read");
     g_objectsOff = R::FindPropertyOffset(cls, L"objects");
-    g_swCls = cls; g_swKeyOff = keyOff; g_swAOff = aOff; g_useFn = useFn;
-    g_swResolved.store(true, std::memory_order_release);
-    UE_LOGI("lightswitch: resolved switch lightswitch_C=%p Key@0x%04X A@0x%04X objects@0x%04X use=%p",
-            cls, keyOff, aOff, g_objectsOff, useFn);
+    if (keyOff < 0 || aOff < 0) return false;
+    g_swKeyOff = keyOff;
+    g_swAOff = aOff;
+    UE_LOGI("lightswitch: resolved switch lightswitch_C=%p Key@0x%04X A@0x%04X objects@0x%04X (CachedObjRef Q-08)",
+            cls, keyOff, aOff, g_objectsOff);
     return true;
 }
 
 bool IsLightSwitch(void* obj) {
-    if (!obj || !g_swCls) return false;
+    if (!obj || !R::IsLive(obj)) return false;
+    void* swCls = SwitchClass();
+    if (!swCls) return false;
     void* cls = R::ClassOf(obj);
     if (!cls) return false;
-    void* bases[1] = { g_swCls };
+    void* bases[1] = { swCls };
     return R::IsDescendantOfAny(cls, bases, 1);
 }
 
@@ -136,8 +136,10 @@ bool TryReadSwitchA(void* sw, bool& on) {
 }
 
 bool CallUse(void* sw) {
-    if (!sw || !g_useFn) return false;
-    ParamFrame f(g_useFn);
+    if (!sw || !R::IsLive(sw)) return false;
+    void* fn = R::FindDispatchFunctionCached(R::ClassOf(sw), L"use");
+    if (!fn) return false;
+    ParamFrame f(fn);
     if (!f.valid()) return false;
     return Call(sw, f);
 }
@@ -153,10 +155,12 @@ void* SwitchRoot(void* sw) {
 }
 
 bool CallRunTrigger(void* root, int32_t index) {
-    if (!root || !g_runTriggerFn) return false;
-    ParamFrame f(g_runTriggerFn);
+    if (!root || !R::IsLive(root)) return false;
+    void* fn = R::FindDispatchFunctionCached(R::ClassOf(root), L"runTrigger");
+    if (!fn) return false;
+    ParamFrame f(fn);
     if (!f.valid()) return false;
-    f.Set<void*>(L"owner", root);   // never read by the BP on any index path; a valid object beats null
+    f.Set<void*>(L"owner", root);
     f.Set<int32_t>(L"index", index);
     return Call(root, f);
 }
@@ -170,8 +174,10 @@ bool TryReadBreaker(void* root, bool& open) {
 }
 
 bool CallSetBreaker(void* root, bool open) {
-    if (!root || !g_setActiveFn) return false;
-    ParamFrame f(g_setActiveFn);
+    if (!root || !R::IsLive(root)) return false;
+    void* fn = R::FindDispatchFunctionCached(R::ClassOf(root), L"SetActive");
+    if (!fn) return false;
+    ParamFrame f(fn);
     if (!f.valid()) return false;
     f.Set<bool>(L"active", open);
     return Call(root, f);

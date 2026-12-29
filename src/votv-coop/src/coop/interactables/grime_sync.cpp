@@ -16,10 +16,12 @@
 
 #include "coop/config/config.h"
 #include "coop/element/death_seam.h"
+#include "coop/net/net_clock.h"
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
 #include "coop/net/wire_key_util.h"  // WireKeyFromString / StringFromWireKey / FnvKey (shared)
 #include "coop/player/players_registry.h"  // coop::players::kMaxPeers
+#include "coop/props/join_membership_sweep.h"
 
 #include "ue_wrap/engine/engine.h"          // TryGetActorLocation (the grime's world position -> posKey)
 #include "ue_wrap/devices/grime.h"
@@ -432,6 +434,24 @@ void OnGrimeEnd(const DS::ActorEnd& end) {
     g_posKeyByActor.erase(end.actor);
     if (end.streamedOut) {
         if (read) g_parked.Get().insert_or_assign(exact, Parked{key, at});
+        return;
+    }
+    // B16.5 (RAW-437): suppress destructive wipe broadcasts during client load tail or first 5 s
+    // after a host world generation change (rehost/reload churn destroys base decals before replay).
+    static uint32_t s_lastWorldGen = 0;
+    static uint64_t s_genChangeMs = 0;
+    ue_wrap::world_identity::CurrentWorld();
+    const uint32_t curGen = ue_wrap::world_identity::Generation();
+    const uint64_t nowMs = coop::net::NowMs();
+    if (curGen != s_lastWorldGen) {
+        s_lastWorldGen = curGen;
+        s_genChangeMs = nowMs;
+    }
+    auto* s = g_session.load(std::memory_order_acquire);
+    if (s && s->role() == coop::net::Role::Client && !coop::join_membership_sweep::HasLoadTailQuiesced()) {
+        return;
+    }
+    if (s && s->role() == coop::net::Role::Host && s_genChangeMs != 0 && (nowMs - s_genChangeMs) < 5000ull) {
         return;
     }
     Lower(key, 0.f);

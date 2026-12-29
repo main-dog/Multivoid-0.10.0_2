@@ -1,3 +1,4 @@
+#include "coop/props/prop_hold_claim.h"
 // coop/props/prop_syncer_host.cpp -- see coop/props/prop_syncer_host.h. The claim judge, the admission of a
 // syncing client's rows, the once-a-second pass that takes a row back, and the endings of a client's row.
 // The template is the ATV's table (coop/interactables/atv_authority.cpp: a judged request, stream admission
@@ -336,7 +337,7 @@ void OnClaim(coop::net::Session& s, const coop::net::PropSyncClaimPayload& p, ui
         return Refuse(s, p, slot, PropSyncRefusal::Paced);
     void* actor = ResolveProp(p.eid);
     if (!actor) return Refuse(s, p, slot, PropSyncRefusal::Unknown);
-    if (coop::prop_drive_host::InAHand(actor)) return Refuse(s, p, slot, PropSyncRefusal::InHand, actor);
+    if (coop::prop_drive_host::InAHand(actor) || coop::prop_hold_claim::IsNailed(actor)) return Refuse(s, p, slot, PropSyncRefusal::InHand, actor);
     // A host verb or push in flight wins (MTA's persistent syncer); another client's row is not stolen (MTA steals
     // from a non-persistent syncer, :498-501, which would ping-pong two pushers here). The sender's own row is
     // refused the same way: the client never re-claims while it waits or syncs.
@@ -440,6 +441,7 @@ bool ElectFromMark(void* actor) {
 
 void OnClientEnd(coop::net::Session& s, const coop::net::PropDriveEndPayload& sent, uint8_t slot) {
     coop::net::PropDriveEndPayload p = sent;   // clamped below before it reaches the host's body or any relay
+    p._pad[0] = 0;   // Only the host can mark a landing after an anti-gravity lift.
     UE_ASSERT_GAME_THREAD("prop_syncer_host::OnClientEnd");
     g_session = &s;
     const uint64_t nowMs = coop::active_drive::NowMs();

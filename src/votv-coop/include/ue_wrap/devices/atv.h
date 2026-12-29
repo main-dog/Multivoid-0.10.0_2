@@ -79,6 +79,10 @@ bool ReadTpLocation(void* atv, FVector& out);
 // sync layer ever writes: a bare SetActorLocation moves the ROOT only
 // (engine_attach.cpp:74-82) and leaves the constrained wheel bodies behind -- which is exactly
 // why the game ships two teleport forms. False on unresolved/null. Game thread.
+bool ReadRig(void* atv, float parts[3][6]);
+bool PlaceRig(void* atv, const FVector& loc, const FRotator& rot, const float parts[3][6]);
+uint8_t DriveBits(void* atv);
+void ApplyDrive(void* atv, uint8_t bits, bool brake, bool engine, bool wasRunning);
 bool TeleportRig(void* atv, const FVector& loc, const FRotator& rot);
 
 // The step at which SpawnMirror failed. SpawnMirror reports it and logs nothing for it: the caller

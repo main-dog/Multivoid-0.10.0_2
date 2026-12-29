@@ -16,8 +16,8 @@
 namespace coop::dev::easter_drill {
 
 bool IsDrill(const std::string& name);
-void ClientStep();
-void HostStep(uint64_t sinceFireMs);
+void ClientStep(bool complete);
+void HostStep(uint64_t sinceFireMs, bool complete);
 void OnDisconnect();
 
 }  // namespace coop::dev::easter_drill

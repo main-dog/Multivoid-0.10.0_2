@@ -8,6 +8,7 @@
 #include "coop/props/prop_drive_host.h"       // ContextOf: the drive context a correction carries
 #include "coop/props/prop_element_tracker.h"  // the capture-instant collectors
 #include "coop/props/prop_wire_parity.h"      // PhysFlagsOf, the state a correction carries
+#include "coop/interactables/garbage_sync.h"
 #include "ue_wrap/actors/prop.h"     // IsChipPile: a grabbed clump belongs to the convert stream
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/engine/engine.h"   // the host's current prop position
@@ -122,11 +123,14 @@ bool SendCorrection_(int peerSlot, const char* phase, coop::element::ElementId e
         const bool restated = capturedBits >= 0 &&
                               coop::prop_wire_parity::FlagBitsOf(actor) != static_cast<uint8_t>(capturedBits);
         if (!moved && !restated) return false;  // unmoved and unchanged (save IS current)
-        flags = coop::prop_wire_parity::PhysFlagsOf(actor);
+        flags = coop::garbage_sync::SnapPhysics(actor, coop::prop_wire_parity::PhysFlagsOf(actor));
     } else {
-        flags = coop::prop_wire_parity::PhysFlagsOf(actor);
+        flags = coop::garbage_sync::SnapPhysics(actor, coop::prop_wire_parity::PhysFlagsOf(actor));
         const float sx = cur.X - it->second.pos.X, sy = cur.Y - it->second.pos.Y, sz = cur.Z - it->second.pos.Z;
-        const bool sameState = ((flags ^ it->second.flags) & (pf::kStatic | pf::kFrozen | pf::kSleep)) == 0;
+        const auto root = coop::garbage_sync::kSnapRootKnown;
+        const auto compared = pf::kStatic | pf::kFrozen | pf::kSleep | root |
+                              ((flags & root) ? pf::kSimulatePhysics : 0);
+        const bool sameState = ((flags ^ it->second.flags) & compared) == 0;
         if (sx * sx + sy * sy + sz * sz <= kResendCm2 && sameState)
             return false;  // already delivered at this position and state
     }

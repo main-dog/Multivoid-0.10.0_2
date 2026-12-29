@@ -9,6 +9,12 @@
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
 #include "coop/player/hit_judge.h"
+#include "coop/player/hand_item.h"
+#include "ue_wrap/core/fname_utils.h"
+#include "coop/element/registry.h"
+#include "ue_wrap/actors/prop.h"
+#include "ue_wrap/core/call.h"
+#include "ue_wrap/engine/world_identity.h"
 #include "coop/player/players_registry.h"
 #include "coop/player/puppet_drive.h"
 #include "coop/player/remote_player.h"
@@ -41,6 +47,8 @@ namespace sg = ue_wrap::script_gate;
 using ue_wrap::FVector;
 
 UE_FACT_FN(kRowAddDamage, "hit_intent", nullptr, L"addDamage", AnyClass);
+UE_FACT_FN(kRowMine, "hit_intent", L"prop_coalVein_C", L"damageByPlayer", Declared);
+constexpr int kMineTag = 0x4d494e45;
 constexpr int kTag = 0x43484954;  // 'CHIT'
 
 std::atomic<coop::net::Session*> g_session{nullptr};
@@ -95,9 +103,43 @@ FVector HitPoint(const sg::Call& c, const ParamLayout& layout) {
     return at;
 }
 
+// Only the host spends a vein's remaining resources. Running this on a
+// syncer's copy would create a local-only ore actor and leave the host full.
+bool IsVein(void* obj) {
+    if (!obj) return false;
+    const auto cls = R::NameOf(R::ClassOf(obj));
+    return (R::NameEquals(cls, L"prop_ironVein_C") || R::NameEquals(cls, L"prop_coalVein_C")) && ue_wrap::world_identity::IsInCavesWorld();
+}
+
+sg::Verdict OnMinePre(const sg::Call& c) {
+    auto* s = LoadSession();
+    if (!s || s->role() != coop::net::Role::Client || !s->connected() || !IsVein(c.object))
+        return sg::Verdict::Run;
+    const auto player = ParamBytes(c, R::FindParamOffset(c.function, L"Player"));
+    const auto damage = ParamBytes(c, R::FindParamOffset(c.function, L"Damage"));
+    void* actor = nullptr;
+    if (player) std::memcpy(&actor, player, sizeof(actor));
+    if (!damage || !coop::players::Registry::Get().IsLocal(actor)) return sg::Verdict::Cancel;
+    coop::net::HitIntentPayload p{};
+    p.targetEid = coop::element::Registry::Get().EidForActor(c.object);
+    if (p.targetEid == coop::element::kInvalidId) {
+        UE_LOGW("mining: waiting for the host's vein binding");
+        return sg::Verdict::Cancel;
+    }
+    const auto point = HitPoint(c, LayoutOf(c.function));
+    p.hitLoc[0] = point.X; p.hitLoc[1] = point.Y; p.hitLoc[2] = point.Z;
+    p.verb = coop::net::kHitVerbAddDamage;
+    std::memcpy(&p.damage, damage, sizeof(p.damage));
+    if (!s->SendReliableToSlot(0, coop::net::ReliableKind::HitIntent, &p, sizeof(p)))
+        UE_LOGW("mining: hit could not be sent");
+    return sg::Verdict::Cancel;
+}
+
 sg::Verdict OnAddDamagePre(const sg::Call& c) {
     coop::net::Session* s = LoadSession();
     if (!s || !s->connected() || s->role() != coop::net::Role::Client) return sg::Verdict::Run;
+    // The Blueprint calls damageByPlayer for the actual resource hit.
+    if (IsVein(c.object)) return sg::Verdict::Run;
     // The targets are asked in turn; a claim has read the swing as this machine's own player's, and hands it back.
     Swing swing;
     bool byProp = false;
@@ -200,13 +242,39 @@ bool Serve(coop::net::Session& s, int slot, const Queued& q) {
     float damage = 0.f;
     const char* why = nullptr;
     if (!coop::hit_judge::JudgeHit(slot, q.eye, q.aim, hitLoc, target, p.damage, damage, why)) {
-        if (!isCreature) coop::hit_target_prop::OnRefused(p.targetEid);   // the copy the swinger shoved is converged
+        if (!isCreature && !IsVein(target)) coop::hit_target_prop::OnRefused(p.targetEid);
         const bool notFacing = std::strcmp(why, "not facing") == 0;
         return Refuse(slot, why, notFacing ? coop::hit_judge::FacingCosine(q.aim, q.eye, hitLoc) : std::nanf(""));
     }
 
     coop::net::HitIntentPayload judged = p;
     judged.damage = damage;
+    if (!isCreature && IsVein(target)) {
+        auto* puppet = coop::players::Registry::Get().Puppet(static_cast<uint8_t>(slot));
+        if (!puppet || !puppet->valid() || !(damage > 0.f) ||
+            _wcsicmp(coop::hand_item::HeldItem(static_cast<uint8_t>(slot)).c_str(), L"pickaxe") != 0)
+            return Refuse(slot, "mining requires a pickaxe");
+        void* player = puppet->GetActor();
+        static R::InstanceOffset held(L"holdingObjectName_main");
+        const auto off = held.Of(player);
+        if (off < 0) return Refuse(slot, "mining hand unavailable");
+        ue_wrap::ParamFrame f(R::FindDispatchFunctionCached(R::ClassOf(target), L"damageByPlayer"));
+        if (!f.valid() || !f.Set(L"Player", player) || !f.Set(L"Damage", damage) ||
+            !ue_wrap::hit_result::Write(f, L"Hit", target, ue_wrap::prop::GetStaticMesh(target), hitLoc))
+            return Refuse(slot, "mining hit unavailable");
+        // The hand mirror is visual. Give the native vein its required tool
+        // name on the remote pawn only for the synchronous Blueprint call.
+        auto* field = static_cast<uint8_t*>(player) + off;
+        R::FName prior{};
+        const auto pickaxe = ue_wrap::fname_utils::StringToFName(L"pickaxe");
+        std::memcpy(&prior, field, sizeof(prior));
+        std::memcpy(field, &pickaxe, sizeof(pickaxe));
+        const bool applied = ue_wrap::Call(target, f);
+        std::memcpy(field, &prior, sizeof(prior));
+        if (!applied) return Refuse(slot, "mining hit failed");
+        UE_LOGI("mining: slot=%d eid=%u applied", slot, p.targetEid);
+        return true;
+    }
     if (!isCreature) {
         const char* applyWhy = nullptr;
         if (!coop::hit_target_prop::HostApply(p.targetEid, static_cast<uint8_t>(slot), judged, applyWhy)) {
@@ -290,6 +358,8 @@ void Install(coop::net::Session* session) {
     if (!session || session->role() != coop::net::Role::Client || g_reg != Reg::Pending) return;
     // A client cancels the hit by this watch; the gate refuses a watch it cannot keep for the process.
     g_reg = sg::WatchName(kRowAddDamage, kTag, &OnAddDamagePre, nullptr) ? Reg::Registered : Reg::Refused;
+    if (!sg::WatchName(kRowMine, kMineTag, &OnMinePre, nullptr))
+        UE_LOGW("mining: damageByPlayer watch unavailable");
 }
 
 void Tick() {

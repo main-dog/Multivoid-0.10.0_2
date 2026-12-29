@@ -119,6 +119,8 @@ inline constexpr const wchar_t* NpcClass_AngryErie = L"npc_angryErieFlesh_C";
 // tomtenisse_C (: ACharacter): the Christmas gnomes spawned by prop_xmastree_C::woken when sleeping through midnight
 // during Christmas. Only loaded when the Christmas tree is spawned, so it is a late entry.
 inline constexpr const wchar_t* NpcClass_Tomtenisse = L"tomtenisse_C";
+// waspSwarm_C (: ACharacter): honey-take wasp swarm spawned by prop_beebox_C (RAW-174). Late entry.
+inline constexpr const wchar_t* NpcClass_WaspSwarm  = L"waspSwarm_C";
 
 // The allowlist array: resolved once at install through R::FindClass and cached. The classes load
 // on the first gameplay-level transition, not at the menu, so the install retries until every
@@ -159,11 +161,12 @@ inline constexpr const wchar_t* kNpcAllowlist[] = {
     NpcClass_EriePlushLive,     // LATE: the live Erie, in each kind
     NpcClass_AngryErie,         // LATE: the angry one
     NpcClass_Tomtenisse,        // LATE: Christmas gnomes (prop_xmastree_C::woken)
+    NpcClass_WaspSwarm,         // LATE: beebox honey-take swarm (RAW-174)
 };
 inline constexpr size_t kNpcAllowlistSize = sizeof(kNpcAllowlist) / sizeof(kNpcAllowlist[0]);
 // The entries at the end of the list that the install does not wait for: a class not loaded then stays null until a
 // spawn of it is seen (coop::npc_sync::NoteLateAllowlistClass), and a null slot is skipped by the walk.
-inline constexpr size_t kNpcAllowlistLate = 5;
+inline constexpr size_t kNpcAllowlistLate = 6;
 
 // The non-Character event actors the Character-only NPC mirror cannot replicate: npc_pose_drive
 // drives position, yaw and the CMC, so these AActor/APawn ships and saucers get a transform-only
@@ -231,6 +234,7 @@ inline constexpr const wchar_t* kWorldActorAllowlist[] = {
     L"erieChop_C",                 // the sliced Erie (an actor_save_C): its timelines play on a copy, the mint of the two live Erie
                                    // it ends in is the host's (coop/world/spawn_authority)
     L"snowman_C",                  // Christmas snowman: world actor built/placed in winter; mirrored host-to-client
+    L"dreamer_dreambase_C",        // day 30 save actor, adopted on a join instead of replaying the event
 };
 inline constexpr size_t kWorldActorAllowlistSize =
     sizeof(kWorldActorAllowlist) / sizeof(kWorldActorAllowlist[0]);
@@ -278,6 +282,7 @@ inline constexpr const wchar_t* GetActorVelocityFn = L"GetVelocity";  // AActor:
 inline constexpr const wchar_t* GetActorScale3DFn = L"GetActorScale3D";  // AActor -> FVector
 inline constexpr const wchar_t* CollectGarbageFn = L"CollectGarbage";  // KismetSystemLibrary static; schedules a full GC purge end-of-frame (post-sweep plateau collapse). Class constant @ the existing KismetSystemLibraryClass above.
 inline constexpr const wchar_t* PropInventoryContainerPlayerClass = L"prop_inventoryContainer_player_C";  // PER-PLAYER inventory container -- never snapshot-expressed/broadcast/swept (prop_lifecycle::IsPerPlayerPropClass)
+inline constexpr const wchar_t* PropBurgerHallucinateClass = L"prop_burgerHallucinate_C";  // PER-PLAYER starving hallucination -- stays on its own machine (RAW-494)
 inline constexpr const wchar_t* GetActorForwardVectorFn = L"GetActorForwardVector";
 inline constexpr const wchar_t* GetActorUpVectorFn = L"GetActorUpVector";
 inline constexpr const wchar_t* SetActorRotationFn = L"K2_SetActorRotation";
@@ -511,7 +516,8 @@ inline constexpr const wchar_t* MainPlayerUseInputEventFn    = L"InpActEvt_use_K
 // The LMB (fire) action: the native throw-when-holding seam (InpActEvt_fire -> throwHoldingProp),
 // separate from use/E. Two handlers (_58 press, _59 release); the client registers both and gates
 // on ClientCarryEid so only the edge that finds a live carry acts.
-inline constexpr const wchar_t* MainPlayerFireInputEventFn58 = L"InpActEvt_fire_K2Node_InputActionEvent_58";
+inline constexpr const wchar_t* MainPlayerFirePress = L"InpActEvt_fire_K2Node_InputActionEvent_61";
+inline constexpr const wchar_t* MainPlayerFireRelease = L"InpActEvt_fire_K2Node_InputActionEvent_62";
 // ULightComponent::SetIntensity(float) (Engine.hpp:13551), inherited by USpotLightComponent: the
 // receiver mirrors the sender's intensity on the puppet's light_R with it (the BP toggles
 // Intensity, not bVisible); it marks the render state dirty, which a direct field write does not.

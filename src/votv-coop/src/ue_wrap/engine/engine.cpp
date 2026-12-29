@@ -586,6 +586,23 @@ bool ProjectWorldToScreen(void* playerController, const FVector& world,
     return f.Get<bool>(L"ReturnValue");
 }
 
+bool GetViewportSize(void* playerController, int32_t& outW, int32_t& outH) {
+    outW = 0;
+    outH = 0;
+    if (!playerController || !R::IsLive(playerController)) return false;
+    static void* fn = nullptr;
+    if (!fn) {
+        if (void* pc = R::FindClass(P::name::PlayerControllerClassName))
+            fn = R::FindFunction(pc, L"GetViewportSize");
+    }
+    if (!fn) return false;
+    ParamFrame f(fn);
+    if (!f.valid() || !Call(playerController, f)) return false;
+    outW = f.Get<int32_t>(L"SizeX");
+    outH = f.Get<int32_t>(L"SizeY");
+    return outW > 0 && outH > 0;
+}
+
 bool SetActorTickEnabled(void* actor, bool enabled) {
     if (!actor || !ResolveActorFns() || !g_setTickFn) {
         UE_LOGE("engine: SetActorTickEnabled unresolved (fn=%p)", g_setTickFn);

@@ -603,6 +603,9 @@ static void BroadcastIncrementalPropSpawn_(coop::net::Session* s, void* actor, c
     if (!s->AnyWorldReadyPeer()) return;
     // The eid was minted by the seed walk that yielded this actor.
     const coop::element::ElementId eid = PT::GetPropElementIdForActor(actor);
+    // Re-scans can also find a client-authored mirror. Its owner already
+    // announced it. A missing host id must never be encoded as a new spawn.
+    if (!coop::element::Registry::IsAllowedHostAllocatedEid(eid)) return;
     coop::net::PropSpawnPayload p{};
     // -1 and -1: liveness confirmed by the caller, and a mid-game express has no save-loaded twin
     // to stamp a match key for.
@@ -640,6 +643,25 @@ void ExpressIncrementalSpawn(void* actor) {
     // instead, from the same re-seed loop.
     if (coop::kerfur_entity::IsKerfurActor(actor)) return;
     BroadcastIncrementalPropSpawn_(s, actor, /*kindTag=*/"");
+}
+
+bool ExpressPropToSlot(void* actor, int peerSlot) {
+    auto* s = g_session_ptr.load(std::memory_order_acquire);
+    if (!s || s->role() != coop::net::Role::Host) return false;
+    if (peerSlot < 1 || peerSlot >= coop::net::kMaxPeers || !s->IsSlotReady(peerSlot)) return false;
+    if (!actor || !R::IsLive(actor)) return false;
+    const coop::element::ElementId eid = PT::GetPropElementIdForActor(actor);
+    if (!coop::element::Registry::IsAllowedHostAllocatedEid(eid)) return false;
+    coop::net::PropSpawnPayload p{};
+    Skip why = Skip::kNone;
+    if (!BuildPropSpawnPayload_(actor, eid, -1, p, -1, &why)) return false;
+    s->SendReliableToSlot(peerSlot, coop::net::ReliableKind::PropSpawn, &p, sizeof(p));
+    if (ue_wrap::prop::IsGarbageClump(actor))
+        coop::trash_channel::ExpressClumpGeneration(*s, eid, actor, peerSlot);
+    coop::prop_save_data::PublishWithSpawn(s, actor, p.key, peerSlot);
+    UE_LOGI("snapshot: re-expressed PropSpawn for actor=%p (eid=%u, key='%.*s') -> slot %d",
+            actor, p.elementId, static_cast<int>(p.key.len), p.key.data, peerSlot);
+    return true;
 }
 
 void ExpressIncrementalKerfurOffProp(void* actor) {

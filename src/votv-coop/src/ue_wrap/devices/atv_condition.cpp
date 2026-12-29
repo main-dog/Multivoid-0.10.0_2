@@ -6,6 +6,7 @@
 #include "ue_wrap/core/call.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/reflection.h"
+#include "ue_wrap/core/reflection_props.h"
 #include "ue_wrap/core/object_index.h"
 
 #include <cstring>
@@ -141,23 +142,15 @@ bool Read(void* atv, Snapshot& out) {
 
 bool WriteAccumulators(void* atv, const Snapshot& s) {
     if (!g_resolved || !atv) return false;
-    void* d = nullptr;
-    int32_t n = ArrayHead(atv, g_offDur, &d);
-    if (n >= 0)
-        for (int32_t i = 0, e = n < kSlots ? n : kSlots; i < e; ++i)
-            reinterpret_cast<float*>(d)[i] = s.dur[i];
-    n = ArrayHead(atv, g_offDirtArr, &d);
-    if (n >= 0)
-        for (int32_t i = 0, e = n < kSlots ? n : kSlots; i < e; ++i)
-            reinterpret_cast<float*>(d)[i] = s.dirt[i];
-    n = ArrayHead(atv, g_offFixes, &d);
-    if (n >= 0)
-        for (int32_t i = 0, e = n < kSlots ? n : kSlots; i < e; ++i)
-            reinterpret_cast<int32_t*>(d)[i] = s.fixes[i];  // sign-extends int8 -> int32
-    n = ArrayHead(atv, g_offTypes, &d);
-    if (n >= 0)
-        for (int32_t i = 0, e = n < kSlots ? n : kSlots; i < e; ++i)
-            reinterpret_cast<uint8_t*>(d)[i] = s.types[i];
+    void *dur, *dirt, *fixes, *types;
+    if (ArrayHead(atv, g_offDur, &dur) < kSlots || ArrayHead(atv, g_offDirtArr, &dirt) < kSlots ||
+        ArrayHead(atv, g_offFixes, &fixes) < kSlots || ArrayHead(atv, g_offTypes, &types) < kSlots) return false;
+    for (int i = 0; i < kSlots; ++i) {
+        static_cast<float*>(dur)[i] = s.dur[i];
+        static_cast<float*>(dirt)[i] = s.dirt[i];
+        static_cast<int32_t*>(fixes)[i] = s.fixes[i];
+        static_cast<uint8_t*>(types)[i] = s.types[i];
+    }
     uint8_t* base = reinterpret_cast<uint8_t*>(atv);
     *reinterpret_cast<float*>(base + g_offBodyDirt)  = s.bodyDirt;
     *reinterpret_cast<float*>(base + g_offFuel)      = s.fuel;
@@ -171,10 +164,8 @@ bool WriteAccumulators(void* atv, const Snapshot& s) {
 bool WritePresence(void* atv, uint8_t mask, bool hasSpare) {
     if (!g_resolved || !atv) return false;
     void* d = nullptr;
-    const int32_t n = ArrayHead(atv, g_offTires, &d);
-    if (n >= 0)
-        for (int32_t i = 0, e = n < kSlots ? n : kSlots; i < e; ++i)
-            reinterpret_cast<uint8_t*>(d)[i] = (mask >> i) & 1u;
+    if (ArrayHead(atv, g_offTires, &d) < kSlots) return false;
+    for (int i = 0; i < kSlots; ++i) static_cast<uint8_t*>(d)[i] = (mask >> i) & 1u;
     *(reinterpret_cast<uint8_t*>(atv) + g_offHasSpare) = hasSpare ? 1 : 0;
     return true;
 }
@@ -206,9 +197,21 @@ bool CallVerb(void* atv, Verb v) {
         case Verb::UpdSpareTire: fn = g_fnUpdSpare;  break;
         case Verb::UpdHealth:    fn = g_fnUpdHealth; break;
         case Verb::UpdBattery:   fn = g_fnUpdBattery; break;
+        case Verb::CheckRunout:  fn = R::FindDispatchFunctionCached(R::ClassOf(atv), L"checkIfRunout"); break;
     }
     if (!fn) return false;
-    ue_wrap::ParamFrame frame(fn);   // all five are no-param self-calls
+    if (v == Verb::CheckRunout) {
+        // checkIfRunout only latches the flags. Match fuelUp and toolboxFix on recovery.
+        auto reset = [atv](const wchar_t* name) {
+            int32_t off = -1;
+            uint8_t mask = 0;
+            if (R::FindBoolProperty(R::ClassOf(atv), name, off, mask))
+                static_cast<uint8_t*>(atv)[off] &= static_cast<uint8_t>(~mask);
+        };
+        if (*reinterpret_cast<float*>(static_cast<uint8_t*>(atv) + g_offFuel) > 0.f) reset(L"Empty");
+        if (*reinterpret_cast<float*>(static_cast<uint8_t*>(atv) + g_offHealth) > 0.f) reset(L"brokenn");
+    }
+    ue_wrap::ParamFrame frame(fn);
     if (!frame.valid()) return false;
     return ue_wrap::Call(atv, frame);
 }

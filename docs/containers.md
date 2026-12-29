@@ -48,9 +48,11 @@ a mass selection), then the bag widget's `removeItem`. The seat cancels `addItem
 that did not fit (the widget stays in the bag), and asks the host with the entry as the inventory would store it, in the
 `PutRecord` family. On a grant the verb runs again under the replay latch if the widget still holds that item in the bag;
 the widget leaves the bag once the inventory has stored the entry, and the commit says where. A refusal undoes nothing. An
-entry dropped back on the canvas it lies on (a mass selection moved inside one container) is not carried and snaps back. An
-`addItemAdvanced` the screen did not make (a prop a container absorbs, the vacuum, a flashlight's battery taken out over the
-canvas) is not a drop and runs natively `[?]`.
+entry dropped back on the canvas it lies on (a mass selection moved inside one container) is not carried and snaps back.
+On a client, a bound shared inventory rejects external `addItemAdvanced` calls outside the screen, including direct
+native calls without a previous Blueprint frame. Host-approved replay, internal calls by the inventory itself,
+personal inventory writes and host writes still run. Use the join drill with `VOTVCOOP_CONTAINER_BURSTS=isolated`
+and `VOTVCOOP_DIRECT_PUT_PROBE=1` on a throwaway save to check rejection and both peers' contents after rejoining.
 
 The other guarded put is hold and run (the container's `playerUsedOn` with the run key down): the client cancels it and asks
 the host with the record, the host reserves room, and on the grant the same verb runs again under the replay latch if the

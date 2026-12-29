@@ -107,6 +107,9 @@ bool ReadCharacterIsFalling(void* actor);
 // save test names "not in mid air". False, `walking` untouched, on a null or dead actor or CMC.
 bool ReadCharacterIsWalking(void* actor, bool& walking);
 
+// True iff `actor` is an ACharacter whose bIsCrouched bool is set (RAW-398 / PR #169).
+bool ReadCharacterIsCrouched(void* actor);
+
 // ---- kerfur head-look ----
 // The kerfur AnimBP (shared by the NPCs and the player puppets) aims the head and neck at its
 // `lookAt` member (a world FVector), which its update recomputes from the local camera

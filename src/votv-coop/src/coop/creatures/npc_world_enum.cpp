@@ -18,11 +18,13 @@
 #include "coop/net/session.h"
 #include "coop/creatures/kerfur_entity.h"  // reserve the stable kerfur id when a kerfur NPC is registered
 #include "coop/creatures/geom_octa_sync.h"  // OnNpcSpawnSent: the Octa's events follow its spawn's send
+#include "coop/creatures/hunt_target.h"     // B11.6 (RAW-053): immediate target selection on host enrollment
 #include "coop/creatures/npc_sync.h"
 #include "coop/world/world_actor_sync.h"  // HostEnrollExSpawn -- the WA branch of the EX-catch drain
 #include "ue_wrap/engine/engine.h"   // TryGetActorLocation / TryGetActorRotation
 #include "ue_wrap/actors/kerfur.h"   // HasSaveKey -- the walk's savePersisted gate
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/core/object_index.h"  // InstancesWhere (RAW-074)
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/sdk_profile.h"      // NpcClass_Wisp (the ambient-wisp walk skip)
 #include "ue_wrap/core/ufunction_hook.h"   // the EX_CallMath spawn-catch thunk
@@ -95,6 +97,7 @@ coop::element::ElementId EnrollUntrackedNpcActor(void* obj, const std::wstring& 
     }
     el->SetActor(obj, R::InternalIndexOf(obj));
     coop::npc_sync::MapActorToNpcId(obj, eid);
+    coop::hunt_target::OnHostNpcEnrolled(obj);
     // A kerfur NPC also gets a stable host-range kerfur id reserved in the kerfur entity table;
     // host authority, idempotent per actor.
     if (clsName.find(L"kerfurOmega") != std::wstring::npos) {
@@ -167,7 +170,7 @@ constexpr const wchar_t* kEventerOutputs[] = {
     L"ventCrawler_C", L"superEgger_C",
     L"rozitBorg_C", L"morningUfo_C", L"kocker_C",
     L"ufoDropper_car_C", L"ufoDropper_body_C", L"ufoDropper_tank_C", L"ufoDropper_pig_C",
-    L"saltpile_C", L"soltomiaCleaning_C",
+    L"saltpile_C", L"soltomiaCleaning_C", L"dreamer_dreambase_C",
     nullptr};
 // The Halloween alien dropper's begin play is the only Blueprint that spawns arirShip_C; the ship's own begin play is
 // the whole warp-in and ends in its own destroy, with no gameplay to refuse.
@@ -195,6 +198,8 @@ constexpr const wchar_t* kFiretankDeployOutputs[] = {L"firetank_C", nullptr};
 // (his camera, his bed, the crate he opened, the notebook he read) and are not sources.
 constexpr const wchar_t* kTreehouseOutputs[] = {L"npc_ariral_pigBeater_C", L"npc_ariral_shooter_C", L"arirSlapper_C", nullptr};
 constexpr const wchar_t* kStealsGunOutputs[] = {L"npc_arirGunStealer_C", nullptr};
+// B16.6 (RAW-174): beebox honey take spawns waspSwarm_C on the host.
+constexpr const wchar_t* kBeeboxOutputs[] = {L"waspSwarm_C", nullptr};
 // The gamemode mints many classes besides these, and most of its other spawners are not refused on a client yet,
 // so its source is narrowed to the two outputs of the night roll (mainGamemode_C::CustomEvent_5, an Octa or a
 // night egg), whose client roll the spawn authority refuses, and the antibreather that `loadObjects` mints behind the
@@ -229,7 +234,9 @@ constexpr const wchar_t* kAngryErieOutputs[] = {L"npc_angryErieFlesh_C", nullptr
 // after sleeping through midnight. A client's copy refuses those bodies in spawn_authority, and both products are parked
 // in npc_mirror_brain so the client mirror does not immediately tryToDespawn at 150 m.
 constexpr const wchar_t* kXmasTreeOutputs[] = {L"npc_krampus_C", L"tomtenisse_C", nullptr};
+constexpr const wchar_t* kSnowballOutputs[] = {L"snowman_C", nullptr};
 constexpr ExSpawnSource kExSpawnSources[] = {
+    {L"prop_snowballRoll_C", kSnowballOutputs},
     {L"trigger_wispSwarm_C",     nullptr},          // the wisps event swarm
     {L"piramidSpawner_C",        nullptr},          // the piramid event chain
     {L"ticker_wispSpawner_C",    nullptr},          // the ambient sky wisps
@@ -256,6 +263,7 @@ constexpr ExSpawnSource kExSpawnSources[] = {
     {L"firetankDeploy_C",        kFiretankDeployOutputs},  // graystank: the dropped box unfolds into the Day-44 fire tank
     {L"treehouse_C",             kTreehouseOutputs},       // the treehouse's pig beater, shooters and slapper
     {L"event_arirStealsGun_C",   kStealsGunOutputs},       // the dropped gun: the Ariral that comes back for it
+    {L"prop_beebox_C",           kBeeboxOutputs},          // B16.6 (RAW-174): beebox honey take wasp swarm
     {L"antibreatherSPawner_C",   kCaveSpawnerOutputs},     // the cave: the antibreather, and Wolfgang by `cencipede`
     {L"wolfgangEggs_C",          kAntibreatherOutputs},    // the egg's hit: an aggressive antibreather at the egg
     {L"centipedeHead_C",         kCentipedePupOutputs},    // Wolfgang's begin play: his pups, when a parentWolfgang_C stands
@@ -460,19 +468,30 @@ int RegisterExistingWorldNpcs(int joiningSlot) {
     // install completes the allowlist is unresolved too, so this would no-op anyway.
     if (!coop::npc_sync::IsInstalled() || coop::npc_sync::IsHostNpcSyncDisabled()) return 0;
 
-    const int32_t n = R::NumObjects();
+    std::vector<void*> candidates;
+    int32_t scanned = 0;
+    if (ue_wrap::object_index::IsSeeded()) {
+        auto isNpcCls = [](void* cls, void*) -> bool {
+            return cls && coop::npc_sync::IsAllowlistedClass(cls);
+        };
+        ue_wrap::object_index::InstancesWhere(isNpcCls, nullptr, candidates);
+        scanned = static_cast<int32_t>(candidates.size());
+    } else {
+        const int32_t n = R::NumObjects();
+        scanned = n;
+        for (int32_t i = 0; i < n; ++i) {
+            void* obj = R::ObjectAt(i);
+            if (!obj) continue;
+            void* cls = R::ClassOf(obj);
+            if (!cls || !coop::npc_sync::IsAllowlistedClass(cls)) continue;
+            candidates.push_back(obj);
+        }
+    }
     int registered = 0, found = 0, alreadyTracked = 0;
-    for (int32_t i = 0; i < n; ++i) {
-        void* obj = R::ObjectAt(i);
+    for (void* obj : candidates) {
         if (!obj) continue;
-        // The fast filter first, matching the prop connect-edge walk: the subclass-aware allowlist
-        // check is a few pointer compares over the super chain, and almost all of the object array
-        // is not an NPC and never pays for the string allocations below.
         void* cls = R::ClassOf(obj);
         if (!cls || !coop::npc_sync::IsAllowlistedClass(cls)) continue;
-        // The liveness guard before the string allocations: skip a purged but not yet reaped slot
-        // without paying for a name render; also required before the index read touches the
-        // object's memory.
         if (!R::IsLive(obj)) continue;
         // Skip the class-default objects, the class template rather than a world instance.
         const std::wstring objName = R::ToString(R::NameOf(obj));
@@ -503,7 +522,7 @@ int RegisterExistingWorldNpcs(int joiningSlot) {
     if (found > 0)
         UE_LOGI("npc-sync[world-enum]: registered %d pre-existing world NPC(s) "
                 "(%d allowlisted instance(s) in world, %d already tracked; scanned %d GUObjectArray slots)",
-                registered, found, alreadyTracked, n);
+                registered, found, alreadyTracked, scanned);
     return registered;
 }
 

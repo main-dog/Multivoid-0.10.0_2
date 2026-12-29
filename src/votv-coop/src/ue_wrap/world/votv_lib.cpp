@@ -42,7 +42,8 @@ void* Fn(const wchar_t* name) {
 
 }  // namespace
 
-bool CharacterStep(void* character, float volume) {
+bool CharacterStep(void* character, float volume, bool* outFoundGround) {
+    if (outFoundGround) *outFoundGround = true;  // default when OutHit cannot be queried
     void* fn = character ? Fn(L"step") : nullptr;
     if (!fn) return false;
     // Signature: step(ACharacter* Character, float Z_offset, AActor* callActor, float Volume, float
@@ -60,8 +61,26 @@ bool CharacterStep(void* character, float volume) {
     f.Set<float>(L"speedVolume", 400.0f);
     f.Set<void*>(L"AudioComponent", nullptr);
     f.Set<void*>(L"__WorldContext", character);
-    // OutHit stays zeroed in the frame; the BP writes it, we ignore it.
-    return ue_wrap::Call(g_libCdo.Raw(), f);
+    if (!ue_wrap::Call(g_libCdo.Raw(), f)) return false;
+    if (outFoundGround) {
+        static void* s_fn = nullptr;
+        static int32_t s_hitOff = -1;
+        static int32_t s_blkByte = -1;
+        static uint8_t s_blkMask = 0;
+        if (fn != s_fn) {
+            s_fn = fn;
+            s_hitOff = R::FindParamOffset(fn, L"OutHit");
+            s_blkByte = -1;
+            s_blkMask = 0;
+            if (void* hitStruct = R::PropertyInnerStruct(fn, L"OutHit"))
+                R::FindBoolProperty(hitStruct, L"bBlockingHit", s_blkByte, s_blkMask);
+        }
+        if (s_hitOff >= 0 && s_blkByte >= 0 && s_blkMask != 0 && f.data()) {
+            const uint8_t* ptr = static_cast<const uint8_t*>(f.data()) + s_hitOff + s_blkByte;
+            *outFoundGround = (*ptr & s_blkMask) != 0;
+        }
+    }
+    return true;
 }
 
 bool AddGloss(const std::wstring& name, int32_t level, void* worldContext) {

@@ -10,6 +10,7 @@
 #include "coop/items/player_inventory_sync.h"
 #include "coop/net/end_reason.h"
 #include "coop/net/ice_policy.h"   // a host's policy refusal, before its world loads
+#include "coop/net/udp_port_probe.h"
 #include "coop/net/session.h"
 #include "coop/player/player_profile_store.h"
 #include "coop/save/save_transfer.h"
@@ -345,6 +346,16 @@ void DriveHostBootIfPending() {
         FailHostBeforeLoad_(r);
         return;
     }
+    if (pending.cfg.role == coop::net::Role::Host &&
+        pending.cfg.topology == coop::net::Topology::LanDirect) {
+        const auto probe = coop::net::udp_port_probe::ProbeUdpPortFree(pending.cfg.port);
+        if (probe.status == coop::net::udp_port_probe::PortStatus::InUse) {
+            FailHostBeforeLoad_(coop::net::Refusal{
+                coop::net::EndReason::CouldNotStart,
+                "UDP port " + std::to_string(pending.cfg.port) + " is already in use by another program"});
+            return;
+        }
+    }
     auto b = std::make_shared<Boot>();
     b->ph = std::move(pending);
     const auto& name = b->ph.save.newGame ? b->ph.save.newName : b->ph.save.slot;
@@ -393,7 +404,13 @@ void DriveHostBootIfPending() {
         const int s = b->st.load();
         if (s == 2) {
             UE_LOGI("harness: host-with-save world loaded ('%ls') -- starting host session", b->slot.c_str());
-            harness::session_runtime::StartCoopSession(b->ph.cfg);
+            coop::net::Refusal startWhy{};
+            if (!harness::session_runtime::StartCoopSession(b->ph.cfg, &startWhy)) {
+                if (!coop::shutdown::IsShuttingDown()) coop::session_manager::EndHostedLobby();
+                coop::join_progress::Reset();
+                ReturnToMenuAfterFailedHost();
+                return;
+            }
             coop::join_progress::Reset();  // world up + session started -> drop the host cover -> gameplay
             return;
         }

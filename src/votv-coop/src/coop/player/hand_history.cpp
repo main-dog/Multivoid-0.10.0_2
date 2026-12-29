@@ -4,6 +4,8 @@
 
 #include "coop/player/players_registry.h"
 
+#include "ue_wrap/core/object_index.h"
+#include "ue_wrap/core/reflection.h"
 #include <cstdio>
 #include <cwchar>
 
@@ -44,13 +46,18 @@ void Note(uint8_t slot, bool has, const std::wstring& cls, uint64_t nowMs) {
     r.entry[r.newest] = Held{cls, nowMs, 0};
 }
 
-bool HeldWithin(uint8_t slot, const wchar_t* cls, uint64_t windowMs, uint64_t nowMs) {
+bool HeldWithin(uint8_t slot, const wchar_t* cls, uint64_t windowMs, uint64_t nowMs, Match match) {
     if (slot >= coop::players::kMaxPeers || !cls) return false;
     const Ring& r = g_rings[slot];
     for (int i = 0; i < r.count; ++i) {
         const Held& h = r.entry[i];
-        if (!SameClass(h.cls, cls)) continue;
-        if (h.toMs == 0 || h.toMs + windowMs >= nowMs) return true;
+        if (h.toMs && h.toMs < nowMs && nowMs - h.toMs > windowMs) continue;
+        if (SameClass(h.cls, cls)) return true;
+        if (match == Match::IncludeDerived) {
+            void* base = ue_wrap::object_index::ClassByName(cls);
+            void* held = ue_wrap::object_index::ClassByName(h.cls.c_str());
+            if (base && held && ue_wrap::reflection::IsDescendantOfAny(held, &base, 1)) return true;
+        }
     }
     return false;
 }

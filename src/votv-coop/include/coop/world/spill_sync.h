@@ -52,5 +52,7 @@ void OnPourIntent(int senderSlot, const coop::net::SpillPourPayload& p);
 uint32_t SplashesPlayed();
 uint32_t PoursHeard();
 uint32_t PoursSent();
+uint32_t RefusedCount();
+uint32_t MadeCount();
 
 }  // namespace coop::spill_sync

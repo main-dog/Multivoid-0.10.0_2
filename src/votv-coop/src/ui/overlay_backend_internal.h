@@ -60,6 +60,8 @@ struct BackendOps {
     const char* name;
     // Null: the handle textureFromFile returned is the ImTextureID itself (the DX backends).
     ImTextureRef (*textureRef)(void*);
+    // Optional: current render target pixel extent (for DPI / Vulkan resize DisplayFramebufferScale).
+    bool (*framebufferExtent)(const FrameTarget&, uint32_t& outW, uint32_t& outH);
 };
 
 namespace detail {

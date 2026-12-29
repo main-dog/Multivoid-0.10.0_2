@@ -8,6 +8,9 @@
 #include "coop/player/players_registry.h"
 
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/core/cached_obj_ref.h"
+#include "ue_wrap/core/script_gate.h"
+#include "ue_wrap/facts/function_row.h"
 #include "ue_wrap/core/object_index.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/trace.h"
@@ -22,6 +25,26 @@ namespace {
 
 namespace R = ue_wrap::reflection;
 namespace E = ue_wrap::engine;
+
+namespace sg = ue_wrap::script_gate;
+UE_FACT_FN(kIgnore, "atv_fleet", L"ATV_C", L"ignoreSave", Declared);
+constexpr int kTag = 0x4154464C;
+ue_wrap::CachedObjRef g_extra;
+
+// A fleet ATV is loaned for this world. Retain the weak reference through disconnect:
+// the world can still be saved before travel, and a new actor can reuse the same address.
+sg::Verdict SkipFleetSave(const sg::Call& c) {
+    if (!c.object || g_extra.Get() != c.object) return sg::Verdict::Run;
+    const int off = R::FindParamOffset(c.function, L"ignoreSave");
+    uint8_t* result = off >= 0 ? sg::OutParamPtr(c, off) : nullptr;
+    if (!result) {
+        UE_LOGE("atv_fleet: cannot answer ignoreSave");
+        return sg::Verdict::Run;
+    }
+    *result = 1;
+    UE_LOGI("atv_fleet: session ATV ignoreSave=1");
+    return sg::Verdict::Cancel;
+}
 
 constexpr uint64_t kCheckMs = 5000;
 constexpr float kAsideCm = 450.f;     // from the first ATV's centre to the second's
@@ -75,6 +98,14 @@ bool FindSpot(void* atv, const ue_wrap::FVector& at, ue_wrap::FVector& out) {
 
 void Tick(coop::net::Session* session) {
     if (!session || g_settled || Threshold() <= 0) return;
+    static const bool registered = sg::WatchName(kIgnore, kTag, &SkipFleetSave, nullptr);
+    if (!registered || !sg::NameWatchLive(kIgnore, kTag)) {
+        if (!registered || sg::NameWatchSettled(kIgnore, kTag)) {
+            UE_LOGE("atv_fleet: no save filter, refusing to spawn a session ATV");
+            g_settled = true;
+        }
+        return;
+    }
     const uint64_t now = coop::net::NowMs();
     if (now < g_nextMs) return;
     g_nextMs = now + kCheckMs;
@@ -104,7 +135,8 @@ void Tick(coop::net::Session* session) {
                 at.X, at.Y, at.Z);
         return;
     }
-    void* spawned = E::SpawnActor(cls, spot);
+    void* spawned = E::SpawnActor(cls, spot, false, [](void*, void* actor) { g_extra.Set(actor); });
+    if (!spawned) g_extra.Reset();
     g_settled = true;  // a spawn that fails in a ready world is not retried
     UE_LOGI("atv_fleet: %d players and one ATV -- a second %s at (%.0f,%.0f,%.0f), beside the first", players,
             spawned ? "spawned" : "did NOT spawn", spot.X, spot.Y, spot.Z);

@@ -9,7 +9,9 @@
 
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
+#include "coop/net/protocol.h"
+#include "coop/config/config.h"
+#include "coop/config/config_registry.h"
 #include <string>
 
 namespace coop::dev::traffic_census {
@@ -26,7 +28,7 @@ struct Row {
 };
 
 int g_enabled = -1;
-Row g_stream[kKinds], g_reliable[kKinds];
+Row g_stream[kKinds], g_reliable[net::kReliableKindCount];
 uint64_t g_firstTick = 0, g_lastFlushTick = 0;
 uint64_t g_totalBytes = 0, g_totalPackets = 0;
 
@@ -38,15 +40,16 @@ void Note(Row& r, uint32_t bytes) {
     g_totalBytes += bytes;
 }
 
-void FlushTable(Row* rows, char tag, unsigned sinceS) {
+template<size_t N>
+void FlushTable(Row (&rows)[N], char tag, unsigned sinceS) {
     std::string line;
     int n = 0;
-    for (int i = 0; i < kKinds; ++i) {
+    for (unsigned i = 0; i < N; ++i) {
         Row& r = rows[i];
         if (r.packets == r.loggedPackets) continue;
         r.loggedPackets = r.packets;
         char cell[64];
-        std::snprintf(cell, sizeof(cell), " %c%d=%u/%llu", tag, i, r.packets, static_cast<unsigned long long>(r.bytes));
+        std::snprintf(cell, sizeof(cell), " %c%u=%u/%llu", tag, i, r.packets, static_cast<unsigned long long>(r.bytes));
         line += cell;
         if (++n == kRowsPerLine) {
             UE_LOGI("[TRAFFIC] t=%us%s", sinceS, line.c_str());
@@ -60,7 +63,7 @@ void FlushTable(Row* rows, char tag, unsigned sinceS) {
 }  // namespace
 
 bool Enabled() {
-    if (g_enabled < 0) g_enabled = std::getenv("VOTVCOOP_TRAFFIC_CENSUS") ? 1 : 0;
+    if (g_enabled < 0) g_enabled = config::ResolveFlag(config_registry::rows::traffic_census) ? 1 : 0;
     return g_enabled == 1;
 }
 
@@ -69,7 +72,7 @@ void NoteStream(unsigned msgType, uint32_t bytes) {
 }
 
 void NoteReliable(unsigned kind, uint32_t bytes) {
-    if (kind < kKinds) Note(g_reliable[kind], bytes);
+    if (kind < net::kReliableKindCount) Note(g_reliable[kind], bytes);
 }
 
 void Tick() {

@@ -240,8 +240,12 @@ void Sweep(coop::net::Session* s, uint64_t now) {
         if (it != g_shadow.end() && it->second.digest == dig) continue;
         FB::BoxArrays cur;
         if (!FB::ReadArrays(pr.actor, cur)) continue;
-        if (it == g_shadow.end()) {  // first sight: silent prime
-            PrimeShadow(eid, pr.actor, std::move(cur));
+        if (it == g_shadow.end()) {  // first sight: host broadcasts non-empty box so joiners see discs (RAW-075)
+            if (host && s && s->connected() && (!cur.data.empty() || !cur.types.empty())) {
+                HostBroadcastCanonical(s, eid, pr.actor);
+            } else {
+                PrimeShadow(eid, pr.actor, std::move(cur));
+            }
             continue;
         }
         FB::BoxArrays& prev = it->second.arrays;

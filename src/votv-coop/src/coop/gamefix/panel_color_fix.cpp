@@ -1,6 +1,7 @@
 // coop/gamefix/panel_color_fix.cpp -- see coop/gamefix/panel_color_fix.h.
 
 #include "coop/gamefix/panel_color_fix.h"
+#include "coop/gamefix/panel_color_policy.h"
 
 #include "ue_wrap/core/call.h"
 #include "ue_wrap/core/log.h"
@@ -51,25 +52,22 @@ bool    g_offsetsOk = false;
 R::InstanceOffset g_gmActiveSettings{L"activeSettingsFile"};
 
 uint64_t g_nextTickMs = 0;
-void*    g_verifiedSettings = nullptr;
-uint32_t g_verifiedWorldGen = 0;
+uint32_t g_lastOffsetWorldGen = 0;
+bool     g_inDispatch = false;
 
-bool IsZeroColor(const ue_wrap::FLinearColor& c) {
-    return c.R == 0.f && c.G == 0.f && c.B == 0.f && c.A == 0.f;
-}
-
-bool EnsureColorOffsets() {
+bool EnsureColorOffsets(uint32_t worldGen) {
     if (g_offsetsOk) return true;
     void* cls = R::FindClass(kSaveSettingsClass);
     if (!cls) return false;
-    if (g_offsetsTried && g_settingsCls == cls) return false;
+    if (g_offsetsTried && g_settingsCls == cls && g_lastOffsetWorldGen == worldGen) return false;
     g_settingsCls = cls;
+    g_lastOffsetWorldGen = worldGen;
     g_offsetsTried = true;
     bool all = true;
     for (int i = 0; i < 5; ++i) {
         g_colorOff[i] = R::FindPropertyOffset(cls, kColorNames[i]);
         if (g_colorOff[i] < 0) {
-            UE_LOGW("gamefix[panel_color]: '%ls' not found on save_settings_C -- repair disabled",
+            UE_LOGW("gamefix[panel_color]: '%ls' not found on save_settings_C -- will retry on world change",
                     kColorNames[i]);
             all = false;
         }
@@ -88,31 +86,31 @@ void WriteColor(void* obj, int i, const ue_wrap::FLinearColor& c) {
     std::memcpy(static_cast<uint8_t*>(obj) + g_colorOff[i], &c, sizeof(c));
 }
 
-bool RepairIfAllZero(void* settingsObj) {
+bool RepairIfCorrupted(void* settingsObj, uint32_t worldGen) {
     if (!settingsObj || !R::IsLive(settingsObj)) return false;
-    if (!EnsureColorOffsets()) return false;
+    if (!EnsureColorOffsets(worldGen)) return false;
 
-    for (int i = 0; i < 5; ++i) {
-        if (!IsZeroColor(ReadColor(settingsObj, i))) return false;
-    }
+    ue_wrap::FLinearColor cur[5]{};
+    for (int i = 0; i < 5; ++i) cur[i] = ReadColor(settingsObj, i);
 
-    ue_wrap::FLinearColor defaults[5]{};
-    bool useFallback = false;
+    bool anyZero = false;
+    for (int i = 0; i < 5; ++i) if (IsZeroPanelColor(cur[i])) { anyZero = true; break; }
+    if (!anyZero) return false;
+
+    ue_wrap::FLinearColor cdoVals[5]{};
+    bool haveCdo = false;
     void* cdo = R::FindClassDefaultObject(kSaveSettingsClass);
     if (cdo && R::IsLive(cdo)) {
-        for (int i = 0; i < 5; ++i) defaults[i] = ReadColor(cdo, i);
-        if (IsZeroColor(defaults[0])) useFallback = true;
-    } else {
-        useFallback = true;
+        for (int i = 0; i < 5; ++i) cdoVals[i] = ReadColor(cdo, i);
+        haveCdo = true;
     }
 
-    if (useFallback) {
-        for (int i = 0; i < 5; ++i) defaults[i] = kFallbackColors[i];
-        UE_LOGW("gamefix[panel_color]: Default__save_settings_C color_panelBase is zero or unavailable -- "
-                "using built-in visible console defaults");
-    }
+    const uint8_t mask = RepairPanelColors(cur, cdoVals, haveCdo, kFallbackColors);
+    if (mask == 0) return false;
 
-    for (int i = 0; i < 5; ++i) WriteColor(settingsObj, i, defaults[i]);
+    for (int i = 0; i < 5; ++i) {
+        if ((mask & (1u << i)) != 0) WriteColor(settingsObj, i, cur[i]);
+    }
 
     bool saved = false;
     if (void* saveFn = R::FindDispatchFunctionCached(R::ClassOf(settingsObj), L"saveSettings")) {
@@ -125,9 +123,8 @@ bool RepairIfAllZero(void* settingsObj) {
     if (!saved) {
         UE_LOGW("gamefix[panel_color]: restored colors in memory, but saveSettings(true) did not run");
     }
-    UE_LOGI("gamefix[panel_color]: repaired all-zero color_panel* in save_settings_C "
-            "(%s defaults restored & %s)",
-            useFallback ? "fallback" : "CDO", saved ? "saved" : "in-memory");
+    UE_LOGI("gamefix[panel_color]: repaired color_panel* mask=0x%02X in save_settings_C (cdo=%d saved=%d)",
+            static_cast<unsigned>(mask), haveCdo ? 1 : 0, saved ? 1 : 0);
     return true;
 }
 
@@ -140,23 +137,28 @@ void* ActiveSettingsOf(void* gm) {
     return (settingsObj && R::IsLive(settingsObj)) ? settingsObj : nullptr;
 }
 
-void DispatchSetSettings(void* gm) {
+bool DispatchSetSettings(void* gm) {
+    if (g_inDispatch) return false;
     void* libCdo = R::FindClassDefaultObject(L"lib_C");
     void* libCls = libCdo ? R::ClassOf(libCdo) : nullptr;
     void* fn = libCls ? R::FindFunction(libCls, L"setSettings") : nullptr;
     if (!libCdo || !fn) {
         UE_LOGW("gamefix[panel_color]: lib_C::setSettings unresolved -- live consoles will repaint on next settings apply");
-        return;
+        return false;
     }
     ue_wrap::ParamFrame f(fn);
-    if (!f.valid()) return;
+    if (!f.valid()) return false;
     f.Set<void*>(L"__WorldContext", gm);
-    ue_wrap::Call(libCdo, f);
+    g_inDispatch = true;
+    const bool ok = ue_wrap::Call(libCdo, f);
+    g_inDispatch = false;
+    return ok;
 }
 
 sg::Verdict OnSetSettingsPre(const sg::Call&) {
+    if (g_inDispatch) return sg::Verdict::Run;
     if (void* gm = ue_wrap::world_singleton::Gamemode()) {
-        RepairIfAllZero(ActiveSettingsOf(gm));
+        RepairIfCorrupted(ActiveSettingsOf(gm), ue_wrap::world_identity::Generation());
     }
     return sg::Verdict::Run;
 }
@@ -173,22 +175,16 @@ void Tick() {
     Install();
     const uint64_t now = ::GetTickCount64();
     if (now < g_nextTickMs) return;
-    g_nextTickMs = now + 1000;
+    g_nextTickMs = now + 500;
 
     void* gm = ue_wrap::world_singleton::Gamemode();
     void* settingsObj = ActiveSettingsOf(gm);
     if (!settingsObj) return;
 
     const uint32_t worldGen = ue_wrap::world_identity::Generation();
-    if (settingsObj == g_verifiedSettings && worldGen == g_verifiedWorldGen) return;
-
-    const bool repaired = RepairIfAllZero(settingsObj);
-    if (repaired) {
-        DispatchSetSettings(gm);
-    }
-    if (g_offsetsOk) {
-        g_verifiedSettings = settingsObj;
-        g_verifiedWorldGen = worldGen;
+    if (RepairIfCorrupted(settingsObj, worldGen)) {
+        const bool repainted = DispatchSetSettings(gm);
+        UE_LOGI("gamefix[panel_color]: live repaint dispatched=%d", repainted ? 1 : 0);
     }
 }
 

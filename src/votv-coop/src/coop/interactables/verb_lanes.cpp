@@ -5,8 +5,17 @@
 #include "coop/interactables/camera_toggle_intent.h"
 #include "coop/interactables/coffee_intent.h"
 #include "coop/interactables/coffee_state.h"
+#include "coop/interactables/desk_short_sync.h"
+#include "coop/interactables/kitchen_appliance_sync.h"
+#include "coop/interactables/cover_sync.h"
+#include "coop/props/child_break_sync.h"
+#include "coop/interactables/camera_sync.h"
+#include "coop/interactables/prop_switch_sync.h"
+#include "coop/interactables/gasoline_sync.h"
+#include "coop/interactables/laptop_parts_sync.h"
 #include "coop/interactables/microwave_sync.h"
 #include "coop/interactables/miner_sync.h"
+#include "coop/interactables/power_devices_sync.h"
 #include "coop/interactables/cord_sync.h"
 #include "coop/interactables/cremator_client_guard.h"
 #include "coop/interactables/cremator_intent.h"
@@ -42,6 +51,15 @@ void Install(coop::net::Session& session) {
     coop::coffee_state::Install(&session);       // the coffee maker's state is the host's: it publishes the maker's record, a client's fill is cancelled
     coop::microwave_sync::Install(&session);     // the microwave is host-authoritative: client actions forward, host pushes state + turntable spin
     coop::miner_sync::Install(&session);         // the mining frame is host-authoritative: client upgrades/claims forward, no lost GPUs
+    coop::laptop_parts_sync::Install(&session);  // RAW-153: base PC 5 cabled child parts
+    coop::desk_short_sync::Install(&session);    // RAW-519: desk shortCircuit sync
+    coop::power_devices_sync::Install(&session); // B09.5: chargers, portable gen, jumper cable, socket power
+    coop::kitchen_appliance_sync::Install(&session); // B09.6: mini-oven & grill (RAW-187/237)
+    coop::cover_sync::Install(&session);             // B09.7: desk back panels & gen doors
+    coop::child_break_sync::Install(&session);       // B09.7: breakable child doors & saw-cut planks
+    coop::camera_sync::Install(&session);            // B09.8: camera watch/aim/rename/TV bind
+    coop::prop_switch_sync::Install(&session);       // B09.8: lamps, wall light, spotlight, heater
+    coop::gasoline_sync::Install(&session);          // B09.9: cremator valve, gascan, chipper feed
     coop::cremator_state::Install(&session);     // the cremator's lever run is the host's: it sends isActive at the handle's finish, a client's copy drives its own handle to it
     coop::cremator_intent::Install(&session);    // a client's press of the cremator's handle is run by the host
     coop::cremator_client_guard::Install(&session);  // a client's cremator copy collects nothing, opens no running door, pours no fuel
@@ -63,6 +81,10 @@ void Tick(coop::net::Session& session) {
     coop::coffee_state::Tick();         // settle the maker's brew and fill gates
     { ue_wrap::ScopedWalkTimer _w{"sync:microwave"}; coop::microwave_sync::Tick(session); }  // host polls/runs microwave intents; client spins turntable & drives light/sound
     { ue_wrap::ScopedWalkTimer _w{"sync:miner"}; coop::miner_sync::Tick(session); }          // host polls/runs miner intents; client mirrors counts/meshes/power
+    coop::laptop_parts_sync::Tick(session);
+    coop::power_devices_sync::Tick(session);
+    coop::kitchen_appliance_sync::Tick(session);
+    coop::cover_sync::Tick(session);
     coop::cremator_state::Tick();       // settle the cremator's handle gates
     { ue_wrap::ScopedWalkTimer _w{"sync:cremator"}; coop::cremator_intent::Tick(session); }  // settle its gate; HOST: run one queued handle press a tick a client
     coop::cremator_client_guard::Tick();  // settle the client guard's gates
@@ -72,6 +94,14 @@ void ConnectReplayForSlot(int slot) {
     coop::cord_sync::QueueConnectBroadcastForSlot(slot);  // HOST: every corded prop's link to the joiner, then the seed's end
     coop::microwave_sync::QueueConnectBroadcastForSlot(slot);  // HOST: every microwave's state to the joiner
     coop::miner_sync::QueueConnectBroadcastForSlot(slot);      // HOST: every mining frame's state to the joiner
+    coop::laptop_parts_sync::QueueConnectBroadcastForSlot(slot);
+    coop::power_devices_sync::QueueConnectBroadcastForSlot(slot);
+    coop::kitchen_appliance_sync::QueueConnectBroadcastForSlot(slot);
+    coop::cover_sync::QueueConnectBroadcastForSlot(slot);
+    coop::child_break_sync::QueueConnectBroadcastForSlot(slot);
+    coop::camera_sync::QueueConnectBroadcastForSlot(slot);
+    coop::prop_switch_sync::QueueConnectBroadcastForSlot(slot);
+    coop::gasoline_sync::QueueConnectBroadcastForSlot(slot);
 }
 
 void OnDisconnect() {
@@ -90,6 +120,15 @@ void OnDisconnect() {
     coop::coffee_state::OnDisconnect();    // the maker's own fill runs where it is made
     coop::microwave_sync::OnDisconnect();  // clear microwave tracking
     coop::miner_sync::OnDisconnect();      // clear mining frame tracking
+    coop::laptop_parts_sync::OnDisconnect();
+    coop::desk_short_sync::OnDisconnect();
+    coop::power_devices_sync::OnDisconnect();
+    coop::kitchen_appliance_sync::OnDisconnect();
+    coop::cover_sync::OnDisconnect();
+    coop::child_break_sync::OnDisconnect();
+    coop::camera_sync::OnDisconnect();
+    coop::prop_switch_sync::OnDisconnect();
+    coop::gasoline_sync::OnDisconnect();
     coop::cremator_state::OnDisconnect();  // the held wants go with the session
     coop::cremator_intent::OnDisconnect(); // a cremator's own press runs where it is made
     coop::cremator_client_guard::OnDisconnect();  // the guard's counters

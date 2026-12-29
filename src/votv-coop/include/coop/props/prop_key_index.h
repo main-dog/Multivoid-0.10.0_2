@@ -56,6 +56,9 @@ Read Resolve(const std::wstring& key, void** out);
 // (reference/mtasa-blue/Server/mods/deathmatch/logic/CGame.cpp:2424-2425, :2672-2673); nothing searches further.
 void* Find(const std::wstring& key);
 
+// True once different world actors held the same key. Game thread.
+bool ReusedKey(const std::wstring& key);
+
 // Whether an actor other than `self` holds `key`, by the same rule: a uniqueness check at enrolment, which
 // runs inside a script body, so it never catches the object index up: Miss here means none indexed now.
 // `other` is set on Hit when given.

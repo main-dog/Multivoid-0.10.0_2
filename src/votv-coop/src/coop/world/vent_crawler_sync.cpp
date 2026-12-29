@@ -274,7 +274,7 @@ struct LibFn {
     HeldRef lib, fn;
     void* Resolve(void*& libOut) {
         libOut = Held(lib, [&] { return R::FindClassDefaultObject(libClass); });
-        return libOut ? Held(fn, [&] { return R::FindFunction(R::ClassOf(libOut), name); }) : nullptr;
+        return libOut ? Held(fn, [&] { return R::FindDispatchFunctionCached(R::ClassOf(libOut), name); }) : nullptr;
     }
 };
 LibFn g_makeTransform{L"KismetMathLibrary", L"MakeTransform"};

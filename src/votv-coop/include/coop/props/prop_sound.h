@@ -67,4 +67,20 @@ void PlayBottlePourAt(void* worldCtx, const ue_wrap::FVector& loc);
 // mainPlayer_C.
 void PlayDenyClick(void* playerActor);
 
+// RAW-403: intercept PlaySound2D emitted while applying a remote device state on this machine
+// and re-emit it spatialized at that device's location instead of full-volume 2D everywhere.
+void InstallRemoteDeviceAudioHook();
+uint64_t RemoteDevice2DSpatializedCount();
+
+class ScopedRemoteDeviceAudio {
+public:
+    explicit ScopedRemoteDeviceAudio(void* actor);
+    ~ScopedRemoteDeviceAudio();
+    ScopedRemoteDeviceAudio(const ScopedRemoteDeviceAudio&) = delete;
+    ScopedRemoteDeviceAudio& operator=(const ScopedRemoteDeviceAudio&) = delete;
+private:
+    void* prevActor_ = nullptr;
+    bool  active_ = false;
+};
+
 }  // namespace coop::prop_sound

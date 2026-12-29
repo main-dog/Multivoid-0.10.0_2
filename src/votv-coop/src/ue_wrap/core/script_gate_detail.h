@@ -20,12 +20,9 @@ namespace R = ue_wrap::reflection;
 // with release, so the loop's reader sees an empty slot or a whole entry, and a retired watch
 // only clears its enabled flag, leaving the probe chain intact. Two key spaces, two tables: an
 // exact watch keys on the UFunction pointer, a name watch on the FName's two indices (its
-// unresolved placeholder holds a second slot). What fills a table is its KEYED slots, retired
-// ones included, so the cap counts those: at most 3/8 of a table, the load at which a miss
-// probes under two slots. A name watch, class-scoped or not, holds two keyed slots, so the name table
-// takes 768 name watches: each peer of a two-peer smoke holds 374-378, and every polled state moved
-// onto a watch adds its own.
-constexpr int kSlotBits = 12;
+// pending names are kept off-table). The keyed load stays under 3/8 even after every
+// pending name resolves. Each watch reserves exactly one slot, including retired watches.
+constexpr int kSlotBits = 13;
 constexpr int kSlots = 1 << kSlotBits;
 constexpr int kMaxKeyed = kSlots * 3 / 8;
 
@@ -84,7 +81,7 @@ template <class T> inline T Read(const void* base, size_t off) {
     T v; std::memcpy(&v, reinterpret_cast<const std::uint8_t*>(base) + off, sizeof(T)); return v;
 }
 
-bool Register(Entry* table, std::atomic<int>& count, int& keyed, std::uint64_t key, int tag, PreFn pre,
+Entry* Register(Entry* table, std::atomic<int>& count, int& keyed, std::uint64_t key, int tag, PreFn pre,
               PostFn post, const wchar_t* name, const wchar_t* className, std::uint64_t classKey, bool resolved,
               bool enabled = true, bool unjudged = false);
 bool Retire(Entry* table, std::atomic<int>& count, std::uint64_t key, int tag, PreFn pre, PostFn post,

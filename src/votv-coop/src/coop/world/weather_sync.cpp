@@ -16,6 +16,7 @@
 #include "coop/world/weather_event_births.h"
 #include "coop/world/weather_fog.h"
 #include "coop/world/weather_lightning.h"
+#include "coop/world/event_world_sync.h"
 #include "coop/world/weather_rain.h"
 #include "coop/world/weather_redsky.h"
 #include "ue_wrap/core/call.h"
@@ -352,7 +353,7 @@ void Install(coop::net::Session* session) {
     }
 
     // Lightning sits above the early-outs too, and the latch does not wait on it: the host observes
-    // BeginDeferredActorSpawnFromClass (a POST observer; nothing to cancel, the client never spawns
+    // FinishSpawningActor (a native return hook; nothing to cancel, the client never spawns
     // lightning locally since timerLightning is suppressed) and broadcasts the strike, and a client
     // resolves the spawn path its Apply uses. Either happens whenever the strike class is listed:
     // one index lookup until then, O(1) once settled.
@@ -571,6 +572,24 @@ void TickConnect() {
                     coop::net::WeatherStatePayload p{};
                     if (ReadCycleState(cycle, p)) {
                         s->SendReliable(coop::net::ReliableKind::WeatherState, &p, sizeof(p));
+                        if (p.flags2 & coop::net::fog_flags2::kBlackFogActive) {
+                            coop::net::EventCuePayload dark{};
+                            dark.cueId = coop::event_world_sync::kCueBlackFogClock;
+                            if (coop::weather_blackfog::ReadClock(dark.x))
+                                s->SendReliable(coop::net::ReliableKind::EventCue, &dark, sizeof(dark));
+                        }
+                        if (p.flags2 & coop::net::fog_flags2::kFogActive) {
+                            auto* fog = *reinterpret_cast<void**>(static_cast<uint8_t*>(cycle) + P::off::AdaynightCycle_fogEventObject);
+                            if (fog && R::IsLive(fog) && R::ClassNameOf(fog) == L"weatherFogController_C") {
+                                coop::net::EventCuePayload clock{};
+                                clock.cueId = coop::event_world_sync::kCueFogClock;
+                                auto* b = static_cast<const uint8_t*>(fog);
+                                clock.x = *reinterpret_cast<const float*>(b + P::off::WeatherFogController_Time);
+                                clock.y = *reinterpret_cast<const float*>(b + P::off::WeatherFogController_Duration);
+                                clock.z = *reinterpret_cast<const float*>(b + P::off::WeatherFogController_fogPhase);
+                                s->SendReliable(coop::net::ReliableKind::EventCue, &clock, sizeof(clock));
+                            }
+                        }
                         // The dedupe baseline follows the pulse, or a same-tick observer with the
                         // same state re-sends it and the client runs the unconditional fog apply
                         // twice; a later real change still differs.
@@ -599,10 +618,8 @@ void OnDisconnect() {
     g_pendingApplyPayload = {};
     g_lastSentSig.store(kNoSendYet, std::memory_order_release);
 
-    // The lightning module unregisters its host observer: it is bound to a long-lived engine
-    // UFunction and scoped to one session's role, and a reconnect as a client would fire it on the
-    // wrong peer. The interceptors stay registered for the process and are gated inside their
-    // bodies: causeRain on the rain module's echo flag, the schedulers on the atomic cleared below.
+    // Native hooks stay installed. Drop the lightning queue and session pointer
+    // so a later connection as a client cannot announce the old host's strikes.
     coop::weather_rain::OnDisconnect();
     coop::weather_lightning::OnDisconnect();
     coop::weather_redsky::OnDisconnect();

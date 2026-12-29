@@ -6,6 +6,7 @@
 // npc_pose_host.cpp, the install in npc_sync_install.cpp, the world walk in npc_world_enum.cpp.
 
 #include "coop/creatures/npc_sync.h"
+#include "coop/creatures/hunt_target.h"
 #include "npc_sync_internal.h"  // install/state seam (impl-private, src-local): shared globals + callback decls
 
 #include "coop/dev/rng_roll_census.h"       // channel (a): BeginDeferred pass-through census
@@ -150,6 +151,9 @@ void NpcSpawn_POST(void* /*self*/, void* /*function*/, void* params) {
         std::lock_guard<std::mutex> lk(g_actorToNpcIdMutex);
         g_actorToNpcId[spawnedActor] = eid;
     }
+    // Match RegisterHostNpcSilent. FinishSpawning can run the first attack
+    // overlap before the periodic hunter pass, caching the wrong victim.
+    coop::hunt_target::OnHostNpcEnrolled(spawnedActor);
     UE_LOGI("npc-sync[host POST]: bound actor=%p to Npc eid=%u typeName='%s'",
             spawnedActor, eid, el->GetTypeName().c_str());
     // A fresh kerfur NPC (a dev spawn or a purchase) gets its stable KerfurId reserved at first
@@ -376,6 +380,7 @@ void OnDisconnect() {
     // landing after the drain hits its null-Registry guard. K2_DestroyActor inside the drain is
     // game thread only; the caller is on it.
     coop::npc_mirror::DrainClientMirrors();
+    ResetPoseStreamRestState();
     {
         std::lock_guard<std::mutex> lk(g_actorToNpcIdMutex);
         g_actorToNpcId.clear();
@@ -450,6 +455,7 @@ void SyncDestroyedNpcByEid(coop::element::ElementId eid, void* actorKey) {
         if (it != g_actorToNpcId.end() && it->second == eid) g_actorToNpcId.erase(it);
     }
     coop::element::RetireMirror(eid);  // Take + deferred ~Npc/FreeId; no-op if already drained
+    ForgetPoseStreamRestEid(static_cast<uint32_t>(eid));
     // A kerfur dead outside a conversion, as at the destroy PRE; a no-op for any other NPC.
     coop::kerfur_entity::ReleaseKerfurForEid(eid);
     UE_LOGI("npc-sync[pose dead-retire]: Npc eid=%u actor=%p released (PE-invisible destroy)",

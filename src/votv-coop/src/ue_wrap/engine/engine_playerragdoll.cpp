@@ -30,13 +30,50 @@ namespace {
 
 namespace R = reflection;
 
-// The three fields this file reads raw, from the CXX dump and confirmed by
-// autotest_ragdoll_spawn_probe.cpp: AplayerRagdoll_C::Player (AmainPlayer_C*),
-// Aragdoll_C::SkeletalMesh (the body mesh), and AmainPlayer_C::ragdollActor -- the NATIVE ragdoll
-// the C key or a faint spawns, whose pelvis physics the sender samples.
-constexpr size_t kPlayerRagdoll_Player  = 0x0248;
-constexpr size_t kAragdoll_SkeletalMesh = 0x0230;
-constexpr size_t kMainPlayer_ragdollActor = 0x0C40;
+// Three fields resolved via reflection (with logged fallback constants matching 0.10.0_2 layout,
+// RAW-673/RAW-767): AplayerRagdoll_C::Player, Aragdoll_C::SkeletalMesh, and AmainPlayer_C::ragdollActor.
+constexpr size_t kPlayerRagdoll_PlayerFallback  = 0x0248;
+constexpr size_t kAragdoll_SkeletalMeshFallback = 0x0230;
+constexpr size_t kMainPlayer_ragdollActorFallback = 0x0C40;
+
+int32_t OffPlayerField(void* body) {
+    static R::InstanceOffset s_off{L"Player"};
+    const int32_t o = body ? s_off.Of(body) : -1;
+    if (o >= 0) return o;
+    static bool s_warned = false;
+    if (!s_warned) {
+        s_warned = true;
+        UE_LOGW("ragdoll_body: reflected playerRagdoll_C.Player missing -- using fallback 0x%zX",
+                kPlayerRagdoll_PlayerFallback);
+    }
+    return static_cast<int32_t>(kPlayerRagdoll_PlayerFallback);
+}
+
+int32_t OffSkeletalMeshField(void* ragdollActor) {
+    static R::InstanceOffset s_off{L"SkeletalMesh"};
+    const int32_t o = ragdollActor ? s_off.Of(ragdollActor) : -1;
+    if (o >= 0) return o;
+    static bool s_warned = false;
+    if (!s_warned) {
+        s_warned = true;
+        UE_LOGW("ragdoll_body: reflected ragdoll_C.SkeletalMesh missing -- using fallback 0x%zX",
+                kAragdoll_SkeletalMeshFallback);
+    }
+    return static_cast<int32_t>(kAragdoll_SkeletalMeshFallback);
+}
+
+int32_t OffMainPlayerRagdollActor(void* mainPlayer) {
+    static R::InstanceOffset s_off{L"ragdollActor"};
+    const int32_t o = mainPlayer ? s_off.Of(mainPlayer) : -1;
+    if (o >= 0) return o;
+    static bool s_warned = false;
+    if (!s_warned) {
+        s_warned = true;
+        UE_LOGW("ragdoll_body: reflected mainPlayer_C.ragdollActor missing -- using fallback 0x%zX",
+                kMainPlayer_ragdollActorFallback);
+    }
+    return static_cast<int32_t>(kMainPlayer_ragdollActorFallback);
+}
 
 // Cached UClass + sim UFunctions (resolve once; playerRagdoll_C loads with
 // gameplay and is always resident per the probe's residency check). Plain void*
@@ -156,10 +193,10 @@ bool ResolvePhysicsFns() {
            g_getLinVelFn && g_getAngVelFn && g_setLinVelFn && g_setAngVelFn;
 }
 
-// Resolve a ragdoll actor's body SkeletalMesh (kAragdoll_SkeletalMesh, live-checked). null on miss.
+// Resolve a ragdoll actor's body SkeletalMesh (live-checked). null on miss.
 void* RagdollMeshOf(void* ragdollActor) {
     if (!ragdollActor || !R::IsLive(ragdollActor)) return nullptr;
-    void* mesh = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(ragdollActor) + kAragdoll_SkeletalMesh);
+    void* mesh = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(ragdollActor) + OffSkeletalMeshField(ragdollActor));
     return (mesh && R::IsLive(mesh)) ? mesh : nullptr;
 }
 
@@ -171,9 +208,9 @@ void* SpawnPlayerRagdollBody(void* ownerPlayer, const FVector& location, const F
     if (!cls) { UE_LOGW("ragdoll_body: playerRagdoll_C class unresolved -- cannot spawn"); return nullptr; }
     void* body = BeginDeferredSpawn(cls, location, rotation);
     if (!body) { UE_LOGW("ragdoll_body: BeginDeferredSpawn returned null"); return nullptr; }
-    // Expose-On-Spawn: stamp Player (kPlayerRagdoll_Player) BEFORE FinishDeferredSpawn runs
-    // BeginPlay, so the BP's construction sees the owner it expects.
-    *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(body) + kPlayerRagdoll_Player) = ownerPlayer;
+    // Expose-On-Spawn: stamp Player BEFORE FinishDeferredSpawn runs BeginPlay, so the BP's
+    // construction sees the owner it expects.
+    *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(body) + OffPlayerField(body)) = ownerPlayer;
     FinishDeferredSpawn(body, location, rotation);
     if (!R::IsLive(body)) { UE_LOGW("ragdoll_body: body died during FinishDeferredSpawn"); return nullptr; }
     // BeginPlay built the rigid bodies but left them frozen -- start the sim so it actually flops
@@ -181,7 +218,7 @@ void* SpawnPlayerRagdollBody(void* ownerPlayer, const FVector& location, const F
     // game's own plushie ragdoll with its six-bone chain natively rigged to the physics, exactly
     // what single-player shows in mirrors. The caller hides the puppet's kel meshes for the flop
     // instead of coupling them, so there is no double image and no skeleton mapping at all.
-    void* comp = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(body) + kAragdoll_SkeletalMesh);
+    void* comp = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(body) + OffSkeletalMeshField(body));
     if (comp && R::IsLive(comp)) StartBodySim(comp);
     UE_LOGI("ragdoll_body: spawned VISIBLE playerRagdoll_C flop body @%p (owner=%p) at (%.0f,%.0f,%.0f), sim started",
             body, ownerPlayer, location.X, location.Y, location.Z);
@@ -192,13 +229,19 @@ void* SpawnPlayerRagdollBody(void* ownerPlayer, const FVector& location, const F
 // named socket, so it rides the simulated bones.
 bool AttachActorToRagdollBody(void* actor, void* body) {
     if (!actor || !R::IsLive(actor) || !body || !R::IsLive(body)) return false;
-    void* mesh = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(body) + kAragdoll_SkeletalMesh);
+    void* mesh = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(body) + OffSkeletalMeshField(body));
     if (!mesh || !R::IsLive(mesh)) return false;
     void* fn = R::FindFunction(R::FindClass(L"Actor"), L"K2_AttachToComponent");
     if (!fn) { UE_LOGW("ragdoll_body: K2_AttachToComponent unresolved"); return false; }
     uint8_t socket[8] = {};                            // pelvis FName, or NAME_None on miss
     const bool gotPelvis = FindBoneFName(mesh, L"pelvis", socket);
-    if (!gotPelvis) UE_LOGW("ragdoll_body: 'pelvis' bone not found on the ragdoll mesh -- attaching to the root");
+    if (!gotPelvis) {
+        static bool s_pelvisWarned = false;
+        if (!s_pelvisWarned) {
+            s_pelvisWarned = true;
+            UE_LOGW("ragdoll_body: 'pelvis' bone not found on the ragdoll mesh -- attaching to the root (logged once)");
+        }
+    }
     ParamFrame f(fn);
     f.Set<void*>(L"Parent", mesh);
     f.SetRaw(L"SocketName", socket, sizeof(socket));
@@ -229,7 +272,7 @@ void* GetRagdollBodyMesh(void* ragdollActor) {
 void* GetLocalRagdollBodyMesh(void* mainPlayer) {
     if (!mainPlayer || !R::IsLive(mainPlayer)) return nullptr;
     void* ragdollActor =
-        *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(mainPlayer) + kMainPlayer_ragdollActor);
+        *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(mainPlayer) + OffMainPlayerRagdollActor(mainPlayer));
     return RagdollMeshOf(ragdollActor);
 }
 
@@ -240,7 +283,7 @@ bool ReadLocalRagdollPelvisPhysics(void* mainPlayer, FVector& outLoc, FRotator& 
     // The native ragdoll the C-key/faint spawned. Null until the player ragdolls;
     // cleared on recover -- so a non-null + live value IS the "is ragdolling" signal.
     void* ragdollActor =
-        *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(mainPlayer) + kMainPlayer_ragdollActor);
+        *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(mainPlayer) + OffMainPlayerRagdollActor(mainPlayer));
     void* mesh = RagdollMeshOf(ragdollActor);
     if (!mesh) return false;
     if (!ResolvePhysicsFns()) return false;

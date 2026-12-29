@@ -208,6 +208,15 @@ DestroyApply OnDestroyImpl_(const coop::net::PropDestroyPayload& payload, void* 
         } else if (coop::prop_key_index::Resolve(keyW, &actor) == coop::prop_key_index::Read::Pending) {
             return DestroyApply::NotYet;
         }
+        if (actor && (!payload.elementId || payload.elementId == coop::element::kInvalidId) &&
+            coop::prop_key_index::ReusedKey(keyW)) {
+            static uint32_t s_ambigCount = 0;
+            ++s_ambigCount;
+            if (s_ambigCount <= 5 || (s_ambigCount % 100) == 0)
+                UE_LOGI("remote_prop::OnDestroy: ambiguous reused key '%ls' without eid, ignored (n=%u)",
+                        keyW.c_str(), s_ambigCount);
+            return DestroyApply::NotFound;
+        }
         // The destroy names an element and the key resolved an actor that is bound to a different
         // one: that actor is another incarnation carrying the same key (a re-creation), not the
         // doomed element. Refuse it and take the miss path below, so the destroy waits for its own
@@ -247,9 +256,12 @@ DestroyApply OnDestroyImpl_(const coop::net::PropDestroyPayload& payload, void* 
             // applies a deferred destroy is client-only, so on the host it is always this no-op.
             if (coop::prop_element_tracker::SessionIsHost() ||
                 coop::join_membership_sweep::HasLoadTailQuiesced()) {
-                UE_LOGI("remote_prop::OnDestroy: key '%ls' eid=%u no local actor in STEADY state (the host, or load tail "
-                        "quiesced) -- no-op drop (nothing to destroy; not a before-load race; no perpetual defer)",
-                        keyW.c_str(), payload.elementId);
+                static uint32_t s_noopCount = 0;
+                ++s_noopCount;
+                if (s_noopCount <= 5 || (s_noopCount % 100) == 0)
+                    UE_LOGI("remote_prop::OnDestroy: key '%ls' eid=%u no local actor in STEADY state (the host, or load tail "
+                            "quiesced) -- no-op drop (n=%u)",
+                            keyW.c_str(), payload.elementId, s_noopCount);
                 return DestroyApply::NotFound;
             }
             // Pre-quiescence, a genuine before-load race: hand the destroy to the drain-edge order

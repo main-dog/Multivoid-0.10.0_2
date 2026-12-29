@@ -176,6 +176,8 @@ bool ReadPayload(void* actor, const std::wstring& key, uint8_t occupantSlot, uin
     if (A::GetBrake(actor)) sb |= 0x2;
     if (grabbed)            sb |= 0x4;
     p.stateBits = sb;
+    p.rigValid = A::ReadRig(actor, p.rig);
+    p.driveBits = A::DriveBits(actor);
     p.adopt = adopt ? 1 : 0;
     // The condition block (tires, spare, dirt, fuel, health), filled at this one site so the
     // syncer, the idle syncer and the adopt seed cannot fork; a failed read leaves it zeroed
@@ -295,6 +297,19 @@ void Install(coop::net::Session* session) {
     }
 }
 
+static void MirrorDrive(AtvEntry& e, const coop::net::AtvStatePayload& p) {
+    float battery = -1.f;
+    const bool running = e.occupantSlot != 0xFF && A::GetFuel(e.actor) > 0.f && A::GetHealth(e.actor) > 0.f &&
+                         ue_wrap::atv_condition::ReadBattery(e.actor, battery) && battery > 0.f;
+    const bool throttle = (p.driveBits & 4) != 0;
+    if (running == e.mirrorRunning && throttle == e.mirrorThrottle &&
+        (A::DriveBits(e.actor) & 3) == (p.driveBits & (running ? 3 : 1)) &&
+        A::GetBrake(e.actor) == ((p.stateBits & 2) != 0)) return;
+    e.mirrorThrottle = throttle;
+    A::ApplyDrive(e.actor, p.driveBits, (p.stateBits & 2) != 0, running, e.mirrorRunning);
+    e.mirrorRunning = running;
+}
+
 void OnReliable(const coop::net::AtvStatePayload& payload, uint8_t senderPeerSlot) {
     std::wstring key = StringFromWireKey(payload.key);
     if (key.empty()) {
@@ -324,7 +339,11 @@ void OnReliable(const coop::net::AtvStatePayload& payload, uint8_t senderPeerSlo
         NoteSyncerHealth(e, senderPeerSlot, payload.health);
         coop::atv_corrector::ApplyCorrection(e, payload, /*snap*/ false);
         coop::atv_condition_sync::ApplyPayload(e, payload, /*fromHost*/ false);
+        MirrorDrive(e, payload);
         coop::net::AtvStatePayload out = payload;
+        // Only the host's accepted condition is relayed, including battery presence.
+        out.tiresValid = 0;
+        coop::atv_condition_sync::FillPayload(e.actor, out);
         out.syncerSlot = e.syncerSlot;
         out.occupantSlot = e.occupantSlot;
         out.stateBits = static_cast<uint8_t>((payload.stateBits & 0x07) | coop::net::kAtvFromSyncer);
@@ -360,6 +379,7 @@ void OnReliable(const coop::net::AtvStatePayload& payload, uint8_t senderPeerSlo
     // The condition block applies after the pose, behind the same gates; every block a client receives is the
     // host's, and its presence is consumed only for the host's own copy (atv_condition_sync.h).
     coop::atv_condition_sync::ApplyPayload(e, payload, /*fromHost*/ true);
+    MirrorDrive(e, payload);
 }
 
 // The mirror half (atv_runtime_mirror.cpp) reaches the map through these (atv_sync_internal.h);
@@ -589,6 +609,9 @@ void Tick() {
         // single-peer by the game's own isDriven gates).
         const bool syncs = IsLocalSyncer(e, localSlot);
         if (syncs) {
+            if (e.mirrorRunning && !e.localSeated)
+                A::ApplyDrive(e.actor, A::DriveBits(e.actor), A::GetBrake(e.actor), false, true);
+            e.mirrorRunning = false;
             if (ownedN < coop::atv_hit_guard::kMaxOwned) {
                 owned[ownedN++] = e.actor;
             } else {

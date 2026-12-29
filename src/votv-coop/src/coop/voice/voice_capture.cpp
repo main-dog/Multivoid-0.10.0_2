@@ -2,6 +2,7 @@
 
 #include "coop/voice/voice_capture.h"
 
+#include "coop/input/input_owner.h"  // GameOwnsText -- no PTT/whisper while typing in game terminals
 #include "ui/input_focus.h"  // IsOurWindowForeground -- the cross-process PTT gate
 #include "ue_wrap/core/log.h"
 
@@ -250,7 +251,8 @@ void Capture::ProcessFrame(const int16_t* samples) {
     // voice channel. KEY reads only; the activation-mode MIC path below is unaffected, since
     // typing does not change the mic level. Tone mode, headless and overlay-less, stays exempt.
     const bool keysLive = foreground &&
-        (toneMode_ || !ui::input_focus::IsOverlayCapturingText());
+        (toneMode_ || (!ui::input_focus::IsOverlayCapturingText() &&
+                       !coop::input::input_owner::GameOwnsText()));
     const bool whisperHeld =
         keysLive && cfg_.whisperVk != 0 && (GetAsyncKeyState(cfg_.whisperVk) & 0x8000) != 0;
     bool wantActive = false;

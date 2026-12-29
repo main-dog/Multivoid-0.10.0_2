@@ -46,6 +46,11 @@ inline constexpr coop::net::IntentBudget kHandBudget{12.0f, 4.0f};
 // destroy side belongs to the K2_DestroyActor Func seam in prop_lifecycle.
 void TickOwner(coop::net::Session& session, void* local, void* holdingProp);
 
+// Immediately polls and announces the local main hand before a synchronous verb consumes the held
+// item (so HandItem arrives ahead of the consuming intent on the ordered reliable lane).
+// Game thread only.
+void FlushLocalHandNow(coop::net::Session& session, void* overrideActor = nullptr);
+
 // Receiver side, per tick (same site): lazily spawn/replace/destroy the display mirrors, so a
 // state arriving before the puppet exists (join) or a puppet respawn are absorbed without event
 // ordering. A mirror has physics and collision off and its spawn echo suppressed, and it is
@@ -101,6 +106,9 @@ void* MirrorActorForSlot(uint8_t slot);
 // asks it of a client's intent that only a held item can author (a keycard's swipe). Game thread
 // only.
 bool HeldClassIs(uint8_t slot, const wchar_t* cls);
+
+// Same as HeldClassIs, but also accepts descendants of `baseClass` (e.g. gas can variants, RAW-490).
+bool HeldClassIsOrDescendant(uint8_t slot, const wchar_t* baseClass);
 
 // Whether this peer's own announce of a hand item of the class named `cls` has been queued, and the
 // hand has not emptied or changed class since: true from the TickOwner statement that announces it. A

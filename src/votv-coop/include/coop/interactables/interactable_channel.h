@@ -15,6 +15,7 @@
 #include "coop/player/players_registry.h"   // coop::players::kMaxPeers
 #include "coop/element/object_scan_hub.h"      // the shared sliced scan pass
 #include "coop/element/portable_identity.h"  // the cross-peer name, when one exists
+#include "coop/props/prop_sound.h"            // ScopedRemoteDeviceAudio (RAW-403)
 #include "coop/session/net_pump.h"             // IsInAnnouncedWorld: a client's own load is not sent
 #include "ue_wrap/engine/world_identity.h"     // the world generation the index is stamped with
 #include "ue_wrap/engine/engine.h"            // TryGetActorLocation, for the probe
@@ -369,10 +370,12 @@ public:
     // else the game's Key (a local name: lib_C::assignKey mints a random one per process for anything
     // the save does not persist; coop/element/portable_identity.h); empty when it has neither.
     std::wstring KeyOf(void* obj) const {
+        // Try PortableWireKey even when raw child Key is empty (e.g. spawned microwave door, Фаза 2.2).
+        std::wstring portable = coop::element::PortableWireKey(obj);
+        if (!portable.empty()) return portable;
         std::wstring key = a_.GetKey(obj);
         if (key.empty() || key == L"None") return std::wstring();
-        std::wstring portable = coop::element::PortableWireKey(obj);
-        return portable.empty() ? key : portable;
+        return key;
     }
 
     // The key this channel indexes the actor under, or "" when not indexed yet. The send side uses
@@ -543,7 +546,11 @@ private:
             }
         }
         echo_.store(true, std::memory_order_release);
-        const bool ok = a_.ApplyState(actor, want);
+        bool ok = false;
+        {
+            coop::prop_sound::ScopedRemoteDeviceAudio audioScope(actor);
+            ok = a_.ApplyState(actor, want);
+        }
         echo_.store(false, std::memory_order_release);
         // The baseline is what the device reads now: one that refused the state (a locked lid) is no
         // delta for the poll to send back over the author's change.

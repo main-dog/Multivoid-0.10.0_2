@@ -154,6 +154,7 @@ void ResolvePending() {
 
     void* localPlayer = coop::players::Registry::Get().Local();
     std::unordered_set<void*> claimed;
+    bool drainedThisPass = false;
     for (size_t p = 0; p < g_pending.size();) {
         Pending& e = g_pending[p];
         ++e.polls;
@@ -163,30 +164,23 @@ void ResolvePending() {
             g_pending.pop_back();
             continue;
         }
-        // The anti-collision gate in front of the fuzzy match below. The prop form is an ordinary
-        // keyed prop, so a save-loaded one restores the SAME key on both peers and binds by exact
-        // key; only a keyless or freshly-minted one reaches this class-and-pose fallback. A
-        // candidate that carries a real key of its own therefore already belongs to the host kerfur
-        // with that key, and a pending kerfur whose broadcast key differs must not take it: without
-        // this gate the nearer pending steals the neighbour's actor before its exact bind claims
-        // it, and two host eids end up on one actor. So skip any candidate whose key is real
-        // (non-empty, not None) and differs from this pending kerfur's. The test is the candidate's
-        // identity key, never its current bind state, so it does not depend on whether the exact
-        // bind has run yet. A legitimate twin still passes: the same save key, or a key not yet
-        // minted. A pending kerfur left with no candidate falls through to the fresh-spawn or the
-        // defer below.
         const std::wstring pendKey = KeyToW(e.payload.key);
         int   bestIdx = -1;
         float bestD2  = kMaxBindDist2;
-        for (size_t c = 0; c < cands.size(); ++c) {
-            if (cands[c].cls != e.actorClass) continue;       // exact skin class (same save)
-            if (claimed.count(cands[c].obj) > 0) continue;    // taken by another pending this scan
-            if (!cands[c].key.empty() && cands[c].key != L"None" &&
-                cands[c].key != pendKey) continue;            // exact-belongs to a DIFFERENT kerfur -> never steal
-            const float dx = cands[c].x - e.x, dy = cands[c].y - e.y, dz = cands[c].z - e.z;
-            const float d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 < bestD2) { bestIdx = static_cast<int>(c); bestD2 = d2; }
-        }
+        auto pickBest = [&]() {
+            bestIdx = -1;
+            bestD2 = kMaxBindDist2;
+            for (size_t c = 0; c < cands.size(); ++c) {
+                if (cands[c].cls != e.actorClass) continue;       // exact skin class (same save)
+                if (claimed.count(cands[c].obj) > 0) continue;    // taken by another pending this scan
+                if (!cands[c].key.empty() && cands[c].key != L"None" &&
+                    cands[c].key != pendKey) continue;            // exact-belongs to a DIFFERENT kerfur -> never steal
+                const float dx = cands[c].x - e.x, dy = cands[c].y - e.y, dz = cands[c].z - e.z;
+                const float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 < bestD2) { bestIdx = static_cast<int>(c); bestD2 = d2; }
+            }
+        };
+        pickBest();
         bool resolved = false;
         if (bestIdx >= 0) {
             void* obj = cands[static_cast<size_t>(bestIdx)].obj;
@@ -201,6 +195,31 @@ void ResolvePending() {
             // bind failed -> leave pending; retry next scan.
         } else if (coop::join_membership_sweep::HasLoadTailQuiesced() ||
                    MsSince(e.armedAt) >= kAdoptTimeoutMs) {
+            // B11.1 (RAW-031): drain queued object_index events before deciding no local twin exists.
+            if (indexed && e.actorClass && !drainedThisPass) {
+                drainedThisPass = true;
+                ue_wrap::object_index::DrainAll();
+                std::vector<Cand> fresh;
+                CandSink sink{&fresh, &tracked};
+                ue_wrap::object_index::ForEachInstance(e.actorClass, &ConsiderCandidate, &sink);
+                for (Cand& fc : fresh) {
+                    bool seen = false;
+                    for (const Cand& oc : cands) { if (oc.obj == fc.obj) { seen = true; break; } }
+                    if (!seen) cands.push_back(std::move(fc));
+                }
+                pickBest();
+                if (bestIdx >= 0) {
+                    void* obj = cands[static_cast<size_t>(bestIdx)].obj;
+                    if (BindAsMirror(e, obj)) {
+                        claimed.insert(obj);
+                        UE_LOGI("kerfur-prop-adopt: DrainAll caught late local twin actor=%p class='%ls' "
+                                "as host mirror eid=%u (poll #%d, %lld ms after arm)",
+                                obj, e.classW.c_str(), e.payload.elementId, e.polls, MsSince(e.armedAt));
+                        resolved = true;
+                    }
+                }
+            }
+            if (!resolved) {
             // No local twin AND the save load tail has drained (or the last-resort timeout) -> the
             // kerfur is genuinely absent on this peer (an asymmetric form, or a host kerfur created
             // after the client's world snapshot). Fresh-spawn a mirror via the normal receiver, with
@@ -221,15 +240,10 @@ void ResolvePending() {
                     e.payload.elementId, e.classW.c_str(),
                     quiesced ? "load tail quiesced" : "last-resort timeout",
                     e.polls, MsSince(e.armedAt));
-            // Both trailing flags are passed explicitly. OnSpawn's fourth parameter is fromConvert
-            // and the fifth is deferKerfur, which DEFAULTS to true: a single positional false binds
-            // fromConvert and leaves the defer on, so the fresh spawn would re-enter this module,
-            // refresh the already- pending eid and spawn nothing, and the entry below would then be
-            // popped -- dropping the kerfur for good, since the host announces each prop once.
-            // deferKerfur=false makes this the one-shot fallback it has to be.
             coop::remote_prop_spawn::OnSpawn(e.payload, /*senderSlot=*/0, localPlayer,
                                              /*fromConvert=*/false, /*deferKerfur=*/false);
             resolved = true;
+            }
         }
         if (resolved) {
             g_pending[p] = std::move(g_pending.back());  // swap-pop (order irrelevant)

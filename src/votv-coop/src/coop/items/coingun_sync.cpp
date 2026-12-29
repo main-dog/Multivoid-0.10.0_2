@@ -13,6 +13,7 @@
 #include "coop/props/prop_key_index.h"  // the key index, for the NoSuchProp diagnosis
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
+#include "coop/player/hand_item.h"
 #include "coop/player/players_registry.h"
 #include "coop/session/world_load_episode.h"
 #include "coop/world/world_actor_sync.h"
@@ -379,6 +380,7 @@ void SendSaleForDyingProp(const std::wstring& key, uint32_t elementId) {
     for (size_t i = 0; i < key.size() && i < sizeof(p.key.data); ++i)
         p.key.data[p.key.len++] = static_cast<char>(key[i]);
     p.elementId = eid;
+    coop::hand_item::FlushLocalHandNow(*s);
     s->SendReliable(coop::net::ReliableKind::CoinGunSell, &p, sizeof(p));
     g_salesSent.fetch_add(1, std::memory_order_relaxed);
     // This authorises the barrier to destroy the coins this shot spawned: set only after the send

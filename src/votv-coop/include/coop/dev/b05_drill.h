@@ -7,7 +7,8 @@
 //   5 = backrooms recovery and last guest leaving the caves
 //   6 = game-driven endings followed by a guest's menu exit
 //   7 = join under event load
-// Inert unless VOTVCOOP_B05_DRILL is 1 through 7.
+//   8 = cave portals and mining (VOTVCOOP_B05_SOLO=1 for host alone)
+// Mode 4 with VOTVCOOP_B05_SLOW=1 holds LoadingWorld for at least 35 s on the rig.
 
 #pragma once
 
@@ -16,6 +17,7 @@ namespace coop::net { class Session; }
 namespace coop::dev::b05_drill {
 
 void Tick(coop::net::Session& session);
+void TickLoad(coop::net::Session& session);
 void OnDisconnect();
 
 }  // namespace coop::dev::b05_drill

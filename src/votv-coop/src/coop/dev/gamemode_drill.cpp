@@ -216,7 +216,7 @@ void EvilHostStep(uint64_t since) {
 bool IsGamemodeDrill(const std::string& n) { return easter_drill::IsDrill(n) || n == kEvilName || level_fixture_drill::IsDrill(n) || level_prop_drill::IsDrill(n) || vending_drill::IsDrill(n) || erie_drill::IsDrill(n) || SpecOf(n) != nullptr; }
 
 void ClientStep(const std::string& name) {
-    if (easter_drill::IsDrill(name)) { easter_drill::ClientStep(); return; }
+    if (easter_drill::IsDrill(name)) { easter_drill::ClientStep(name == "easterFinal"); return; }
     if (level_fixture_drill::IsDrill(name)) { level_fixture_drill::ClientStep(); return; }
     if (level_prop_drill::IsDrill(name)) { level_prop_drill::ClientStep(name); return; }
     if (vending_drill::IsDrill(name)) { vending_drill::ClientStep(name); return; }
@@ -255,7 +255,7 @@ void ClientStep(const std::string& name) {
 }
 
 void HostStep(const std::string& name, uint64_t since) {
-    if (easter_drill::IsDrill(name)) { easter_drill::HostStep(since); return; }
+    if (easter_drill::IsDrill(name)) { easter_drill::HostStep(since, name == "easterFinal"); return; }
     if (name == kEvilName) { EvilHostStep(since); return; }
     if (level_fixture_drill::IsDrill(name)) { level_fixture_drill::HostStep(since); return; }
     if (level_prop_drill::IsDrill(name)) { level_prop_drill::HostStep(name, since); return; }

@@ -17,6 +17,8 @@
 #include "ue_wrap/core/reflection_props.h"
 #include "ue_wrap/core/types.h"     // FTransform (SpawnMirror)
 
+#include "ue_wrap/core/component_calls.h"
+#include <cmath>
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -190,6 +192,92 @@ bool ReadTpLocation(void* atv, FVector& out) {
     if (!atv || g_tpOff < 0) return false;
     void* tp = *reinterpret_cast<void* const*>(reinterpret_cast<const char*>(atv) + g_tpOff);
     return tp && engine::TryGetComponentLocation(tp, out);
+}
+
+namespace {
+constexpr const wchar_t* kLocations[] = {L"frontRight_location", L"frontLeft_location", L"back_location"};
+constexpr const wchar_t* kRotations[] = {L"frontRight_rotation", L"frontLeft_rotation", L"back_rotation"};
+
+struct Switch {
+    int32_t offset = -1;
+    uint8_t mask = 0;
+    explicit Switch(const wchar_t* name) {
+        R::FindBoolProperty(R::FindClass(L"ATV_C"), name, offset, mask);
+    }
+    bool Read(void* a) const { return offset >= 0 && (static_cast<uint8_t*>(a)[offset] & mask); }
+    bool Change(void* a, bool on) const {
+        if (offset < 0 || !mask || Read(a) == on) return false;
+        auto& b = static_cast<uint8_t*>(a)[offset];
+        b = static_cast<uint8_t>(on ? b | mask : b & ~mask);
+        return true;
+    }
+};
+struct Controls {
+    Switch lights{L"lights"}, brake{L"Brake"}, turbo{L"turbo"}, forward{L"input_forward"}, back{L"input_back"};
+};
+const Controls& Inputs() { static const Controls c; return c; }
+}  // namespace
+
+bool ReadRig(void* atv, float parts[3][6]) {
+    void* fn = R::FindDispatchFunctionCached(R::ClassOf(atv), L"vehicleGetParts");
+    if (!fn) return false;
+    ParamFrame f(fn);
+    if (!f.valid() || !Call(atv, f)) return false;
+    for (int i = 0; i < 3; ++i) {
+        // This getter spells frontLeftrotation without the setter's underscore.
+        if (!f.GetRaw(kLocations[i], parts[i], sizeof(FVector)) ||
+            !f.GetRaw(i == 1 ? L"frontLeftrotation" : kRotations[i], parts[i]+3, sizeof(FRotator))) return false;
+    }
+    return true;
+}
+
+bool PlaceRig(void* atv, const FVector& loc, const FRotator& rot, const float parts[3][6]) {
+    if (!parts) return TeleportRig(atv, loc, rot);
+    void* fn = R::FindDispatchFunctionCached(R::ClassOf(atv), L"teleportVehicleAdvanced");
+    if (!fn) return TeleportRig(atv, loc, rot);
+    ParamFrame f(fn);
+    if (!f.valid() || !f.Set(L"body_location", loc) || !f.Set(L"body_rotation", rot)) return false;
+    for (int i = 0; i < 3; ++i) {
+        const float* v = parts[i];
+        for (int j = 0; j < 6; ++j)
+            if (!std::isfinite(v[j]) || (j >= 3 && std::fabs(v[j]) > 360.f)) return false;
+        if (std::fabs(v[0]-loc.X) > 350.f || std::fabs(v[1]-loc.Y) > 350.f || std::fabs(v[2]-loc.Z) > 350.f)
+            return false;
+        if (!f.SetRaw(kLocations[i], v, sizeof(FVector)) || !f.SetRaw(kRotations[i], v+3, sizeof(FRotator))) return false;
+    }
+    return Call(atv, f);
+}
+
+uint8_t DriveBits(void* atv) {
+    const auto& c = Inputs();
+    return (c.lights.Read(atv) ? 1 : 0) | (c.turbo.Read(atv) ? 2 : 0) |
+           (c.forward.Read(atv) || c.back.Read(atv) ? 4 : 0);
+}
+
+void ApplyDrive(void* atv, uint8_t bits, bool brake, bool engine, bool wasRunning) {
+    const auto& c = Inputs();
+    if (c.lights.Change(atv, bits & 1)) component_calls::CallParamlessNamed(atv, L"Upd Lights");
+    if (c.brake.Change(atv, brake)) component_calls::CallParamlessNamed(atv, L"setBrake");
+    c.turbo.Change(atv, engine && (bits & 2));
+    auto audio = [atv](const wchar_t* name) -> void* {
+        const int off = R::FindPropertyOffset(R::ClassOf(atv), name);
+        void* a = off >= 0 ? *reinterpret_cast<void**>(static_cast<uint8_t*>(atv)+off) : nullptr;
+        return a && R::IsLive(a) ? a : nullptr;
+    };
+    if (engine || wasRunning) {
+        static R::InstanceOffset loopOff{L"audio_car_drive_loop"};
+        const int off = loopOff.Of(atv);
+        void* loop = off >= 0 ? *reinterpret_cast<void**>(static_cast<uint8_t*>(atv)+off) : nullptr;
+        if (loop && R::IsLive(loop)) component_calls::SetVolumeMultiplier(loop, (bits & 4) ? 1.f : 0.55f);
+    }
+    if (engine == wasRunning) return;
+    if (void* cue = audio(engine ? L"audio_car_start_Cue" : L"audio_car_stop"))
+        engine::PlayAudioComponent(cue);
+    if (void* loop = audio(L"audio_car_drive_loop")) {
+        if (engine) engine::PlayAudioComponent(loop);
+        else component_calls::CallParamlessNamed(loop, L"Stop");
+    }
+    UE_LOGI("atv: mirror engine=%d lights=%d brake=%d", engine, bits & 1, brake);
 }
 
 bool TeleportRig(void* atv, const FVector& loc, const FRotator& rot) {

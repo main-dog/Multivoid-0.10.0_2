@@ -64,6 +64,10 @@ struct WidgetEntry {
 // False when the widget is not live or its layout does not resolve.
 bool ReadWidget(void* widget, WidgetEntry& out);
 
+// True when `widget` is mounted on the live UI, owned by PlayerComponent(), and the live player bag
+// actually holds `out.item` at `out.index` (rejects detached un-GC'd widgets and stale shifted indices).
+bool IsLivePlayerWidget(void* widget, WidgetEntry& out);
+
 // The widget the screen holds as currentlyDragging whose entry is `item` (the same item: class, name, tag, keys, state and
 // amount, wherever it lies), or one of the mass selection's; null when there is none. `CopyOf` with no component to exclude.
 void* SourceOf(const ue_wrap::inventory_item::Item& item);

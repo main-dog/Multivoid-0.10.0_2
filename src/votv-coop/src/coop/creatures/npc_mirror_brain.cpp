@@ -13,7 +13,9 @@
 
 #include "ue_wrap/actors/fossilhound.h"
 #include "ue_wrap/actors/zombie.h"
+#include "ue_wrap/core/cached_obj_ref.h"
 #include "ue_wrap/core/call.h"
+#include "ue_wrap/core/component_calls.h"
 #include "ue_wrap/core/hot_path_guard.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/obj_keyed_cache.h"
@@ -27,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 namespace coop::npc_mirror_brain {
 namespace {
@@ -35,6 +38,18 @@ namespace P  = ue_wrap::profile;
 namespace R  = ue_wrap::reflection;
 namespace sg = ue_wrap::script_gate;
 namespace EL = coop::element;
+
+// B11.2 / Фаза 4.2: mirrors (krampus/insomniac) born before localPawn existed retry SetOwner here.
+std::vector<ue_wrap::CachedObjRef> g_pendingOwner;
+
+void QueuePendingOwner(void* actor) {
+    if (!actor) return;
+    for (const auto& ref : g_pendingOwner)
+        if (ref.Is(actor)) return;
+    ue_wrap::CachedObjRef ref;
+    ref.Set(actor);
+    g_pendingOwner.push_back(ref);
+}
 
 // One row per class that OWNS an event graph. A class below one of these with no graph of its own runs its parent's
 // graph, which that parent's row matches (the gate compares the class that owns the function).
@@ -469,7 +484,9 @@ void SetUpPresentation(void* actor, Origin origin) {
         if (ownBeginPlayRan) ++g_adoptedKickSkips;
     } else if (krampusTable && ChainHasTable(cls, *krampusTable)) {
         ok = AttachMeshToComponent(actor, L"lag", /*snapToTarget=*/false);
-        ok = SetOwnerToLocalPlayer(actor) && ok;
+        const bool ownerOk = SetOwnerToLocalPlayer(actor);
+        if (!ownerOk) QueuePendingOwner(actor);
+        ok = ownerOk && ok;
         if (origin == Origin::Spawned)
             ue_wrap::votv_lib::AddHint(L"Krampus is here", 0, actor);
     } else if (tomtenisseTable && ChainHasTable(cls, *tomtenisseTable)) {
@@ -482,7 +499,10 @@ void SetUpPresentation(void* actor, Origin origin) {
     } else if (insomniacTable && ChainHasTable(cls, *insomniacTable)) {
         ok = AttachMeshToComponent(actor, L"SpringArm", /*snapToTarget=*/false);
         ok = BindAnimInstance(actor, L"anim") && ok;
-        ok = SetOwnerToLocalPlayer(actor) && ok;
+        ue_wrap::component_calls::CallParamlessNamed(actor, L"makemats");  // Фаза 2.4
+        const bool ownerOk = SetOwnerToLocalPlayer(actor);
+        if (!ownerOk) QueuePendingOwner(actor);
+        ok = ownerOk && ok;
     }
     UE_LOGI("npc_mirror_brain: %ls mirror brain off, presentation %s", R::ClassNameOf(actor).c_str(),
             ok ? "set up" : "incomplete");
@@ -516,7 +536,7 @@ bool SetOwnerToLocalPlayer(void* actor) {
     if (!localPawn || !R::IsLive(localPawn)) {
         localPawn = nullptr;
         void* gsCdo = R::FindClassDefaultObject(P::name::GameplayStaticsClass);
-        void* getPawnFn = gsCdo ? R::FindFunction(R::ClassOf(gsCdo), L"GetPlayerPawn") : nullptr;
+        void* getPawnFn = gsCdo ? R::FindDispatchFunctionCached(R::ClassOf(gsCdo), L"GetPlayerPawn") : nullptr;
         if (gsCdo && getPawnFn) {
             ue_wrap::ParamFrame pf(getPawnFn);
             if (pf.valid()) {
@@ -597,7 +617,28 @@ void Install() {
     }
 }
 
+void Tick() {
+    if (g_pendingOwner.empty()) return;
+    void* localPawn = coop::players::Registry::Get().Local();
+    if (!localPawn || !R::IsLive(localPawn)) return;
+    for (size_t i = 0; i < g_pendingOwner.size();) {
+        void* a = g_pendingOwner[i].Get();
+        if (!a || !R::IsLive(a)) {
+            g_pendingOwner.erase(g_pendingOwner.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
+        }
+        if (SetOwnerToLocalPlayer(a)) {
+            UE_LOGI("npc_mirror_brain: deferred SetOwnerToLocalPlayer succeeded for %ls",
+                    R::ClassNameOf(a).c_str());
+            g_pendingOwner.erase(g_pendingOwner.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
+        }
+        ++i;
+    }
+}
+
 void OnDisconnect() {
+    g_pendingOwner.clear();
     for (size_t i = 0; i < g_refusalCount; ++i) {
         const Refusal& r = g_refusals[i];
         UE_LOGI("npc_mirror_brain: %ls entry %d: %u calls refused over the session",

@@ -27,6 +27,9 @@ void Install(coop::net::Session& session);
 // Per gameplay tick on the HOST: the quarter-second pass over the live creatures of the rows. Game thread.
 void Tick(coop::net::Session& session);
 
+// Host: immediately evaluate target selection for a newly enrolled NPC (B11.6, RAW-053).
+void OnHostNpcEnrolled(void* actor);
+
 // The slot `creature` hunts through a row (0 the host, a client's slot a served record), kNoTarget for a creature no row holds
 // or one not yet chosen for. Game thread.
 uint8_t TargetOf(void* creature);

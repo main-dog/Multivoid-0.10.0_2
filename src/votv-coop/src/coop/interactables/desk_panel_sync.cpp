@@ -137,7 +137,8 @@ void ClientHandleDeny(uint8_t panel) {
 // panelTakeOff, which the desk's own end-overlap clears once the panel prop has left every lid.
 bool WriteDesk(const DP::Masks& from, const DP::Masks& to) {
     if (!DP::Write(to)) return false;
-    if ((from.on & ~to.on) != 0) DP::WriteTakeOff(true);
+    // RAW-041: never leave panelTakeOff stuck true on host remote take-off (blocks put-backs 4/4).
+    if ((from.on & ~to.on) != 0) DP::WriteTakeOff(false);
     DP::CallUpdPanels();
     g_known = to;
     g_haveKnown = true;
@@ -193,6 +194,9 @@ sg::Verdict OnOverlapPre(const sg::Call& c) {
     void* other = *reinterpret_cast<void* const*>(c.locals + off);
     if (!other || !R::IsLive(other) || !DP::EnsureResolved() || !DP::IsPanelClass(R::ClassOf(other)))
         return sg::Verdict::Run;
+    // RAW-345: on clients, unconditionally cancel ReceiveActorBeginOverlap for panel props so a
+    // freshly spawned host plate never overlaps the client's lid and gets destroyed.
+    if (s->role() == coop::net::Role::Client) return sg::Verdict::Cancel;
     void* player = coop::players::Registry::Get().Local();
     if ((player && ue_wrap::engine::IsMainPlayerGrabbing(player, other)) ||
         coop::hand_item::IsLocalHandViewActor(other))

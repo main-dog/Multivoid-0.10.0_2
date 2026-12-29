@@ -86,4 +86,7 @@ bool LetGoFrom(void* prop, const coop::net::PropStickStatePayload& p);
 // Clear per-session state (the pending stick and unstick records). Net disconnect.
 void OnDisconnect();
 
+// Do not let an earlier join-window pose undo an edit awaiting its ordered host receipt.
+bool AwaitingHostReceipt(void* actor);
+
 }  // namespace coop::prop_stick_sync

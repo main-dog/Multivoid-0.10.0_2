@@ -10,6 +10,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 namespace coop::net {
 class Session;
 }  // namespace coop::net
@@ -24,5 +26,9 @@ void Tick(coop::net::Session* s);
 
 // Forgets the extinguishers it held.
 void OnDisconnect();
+
+// B16.4 (RAW-484, RAW-614): host-authoritative charge and spray sync via PropVerbState.
+void OnClientVerbState(uint32_t eid, float charge, bool spraying);
+void QueueConnectBroadcastForSlot(int slot);
 
 }  // namespace coop::fireext_thrust_sync

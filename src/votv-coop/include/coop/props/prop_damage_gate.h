@@ -36,6 +36,9 @@ bool AuthoredHere(void* prop);
 // replays once, as the syncer's. A no-op when it held none. Game thread.
 void ReplayAtGrant(void* actor);
 
+// True on the game thread while a client-authored container's impactDamage/fireDamage body is executing.
+bool ContainerBreakInFlight();
+
 // Cache the session; a client takes the two watches (once per process). Called each time the install fanout runs.
 void Install(coop::net::Session* session);
 

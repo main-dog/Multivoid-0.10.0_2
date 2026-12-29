@@ -656,4 +656,19 @@ void Render(const FrameTarget& t) {
     t.vk->waitOut = done;
 }
 
+bool FramebufferExtent(const FrameTarget&, uint32_t& outW, uint32_t& outH) {
+    if (g_cur.set && g_cur.set->w > 0 && g_cur.set->h > 0) {
+        outW = g_cur.set->w;
+        outH = g_cur.set->h;
+        return true;
+    }
+    const rhi::ViewportState& st = Ctx().st;
+    if (st.internalW > 0 && st.internalH > 0) {
+        outW = st.internalW;
+        outH = st.internalH;
+        return true;
+    }
+    return false;
+}
+
 }  // namespace ui::overlay_backend::vk

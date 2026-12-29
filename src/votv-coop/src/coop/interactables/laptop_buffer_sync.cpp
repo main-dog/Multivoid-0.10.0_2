@@ -5,6 +5,7 @@
 #include "coop/interactables/floppy_slot_sync.h"  // the laptop's generation and whether its occupancy is settled
 #include "coop/net/blob_chunks.h"
 #include "coop/net/session.h"
+#include "coop/props/join_membership_sweep.h"
 #include "coop/session/net_pump.h"  // HasAnnouncedWorldReady (client send gate)
 #include "coop/text/utf8_codec.h"
 
@@ -57,6 +58,7 @@ uint64_t QuadSeqHash(const L::BufferQuad& q) {
 
 // ---- state ----
 bool g_havePrev = false;
+bool g_firstCanonicalAdopted = false;  // B17.3 (RAW-242): suppress client diffs before first host canonical
 L::BufferQuad g_prev;          // the shadow (kept at SENT state on clients)
 uint64_t g_prevHash = 0;
 int32_t g_prevInts[4] = {-1, -1, -1, -1};  // {fdN, fbN, uidN, rw} pre-filter cache
@@ -389,18 +391,22 @@ void ClientAdoptCanonical(Reader& r) {
                 coop::floppy_slot_sync::LaptopOccupancySettled() ? "" : " and its own change of the disc is unanswered");
         return;
     }
-    DeriveAndSendLocal(s);  // drain before adopt, the shape drive_rack_sync uses
+    if (g_firstCanonicalAdopted) {
+        DeriveAndSendLocal(s);  // drain before adopt, the shape drive_rack_sync uses
+    }
     const uint64_t wireHash = QuadSeqHash(wire);
     L::BufferQuad local;
     ++g_counts.canonicalsTaken;
     if (L::ReadQuad(local) && QuadSeqHash(local) == wireHash) {
         PrimeFrom(local);  // skip-rebuild-on-equal (the echo case -- no flash)
+        g_firstCanonicalAdopted = true;
         return;
     }
     if (!L::WriteQuadAndRebuild(wire))
         UE_LOGW("laptop_buffer: canonical adopt -- widget rebuild unreachable "
                 "(fields written; rebuild retries at the next canonical)");
     PrimeFrom(wire);
+    g_firstCanonicalAdopted = true;
     UE_LOGI("laptop_buffer: canonical adopted (fd=%zu fb=%zu rw=%d)",
             wire.data.size(), wire.buffer.size(), wire.readWrites);
 }
@@ -409,6 +415,7 @@ void ClientAdoptCanonical(Reader& r) {
 // Shadow advances to SENT only when the whole batch blob was accepted (I-3).
 void DeriveAndSendLocal(coop::net::Session* s) {
     if (IsHost() || !g_havePrev) return;
+    if (!g_firstCanonicalAdopted || !coop::join_membership_sweep::HasLoadTailQuiesced()) return;  // RAW-242
     if (!coop::net_pump::HasAnnouncedWorldReady()) return;  // pre-ready = save echo
     if (IntsUnchanged()) return;  // the R3 pre-filter (no string reads on the idle path)
     // Held while this client's own change of the laptop's occupancy waits for the host: the edit is on that disc.
@@ -515,6 +522,8 @@ void OnQuadChunk(const coop::net::BlobChunkPayload& p, uint8_t senderSlot) {
 
 Counts ReadCounts() { return g_counts; }
 
+bool HasAdoptedFirstCanonical() { return g_firstCanonicalAdopted; }
+
 void PrimeQuadBaseline() {
     L::BufferQuad q;
     if (L::ReadQuad(q)) PrimeFrom(q);
@@ -566,6 +575,7 @@ void OnDisconnect() {
                 static_cast<unsigned long long>(g_counts.canonicalsDropped),
                 static_cast<unsigned long long>(g_counts.batchesRefused));
     g_havePrev = false;
+    g_firstCanonicalAdopted = false;
     g_prev = L::BufferQuad{};
     g_prevHash = 0;
     g_nextPoll = 0;

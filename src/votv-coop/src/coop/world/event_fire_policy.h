@@ -10,4 +10,7 @@ namespace coop::event_fire_sync {
 // unknown -- the default is no replay.
 int ReplayVerdict(const std::string& name, const char** laneOut);
 
+// FName spelling can differ between the live fire and the join snapshot.
+std::string ReplayKey(std::string name);
+
 }  // namespace coop::event_fire_sync

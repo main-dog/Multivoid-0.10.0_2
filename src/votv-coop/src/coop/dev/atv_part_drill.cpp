@@ -5,6 +5,8 @@
 #include "atv_spawn_near.h"  // SpawnAtNav, KeyOf (co-located private header)
 
 #include "coop/config/config.h"
+#include "coop/element/registry.h"
+#include "ue_wrap/actors/prop.h"
 #include "coop/dev/drill_chat.h"
 #include "coop/dev/drill_hand.h"
 #include "coop/interactables/atv_part_intent.h"
@@ -23,6 +25,7 @@
 #include "ue_wrap/core/call.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/reflection.h"
+#include "ue_wrap/core/reflection_props.h"
 #include "ue_wrap/devices/atv_condition.h"
 #include "ue_wrap/devices/atv_parts.h"
 #include "ue_wrap/engine/engine.h"
@@ -43,12 +46,12 @@ namespace DC = coop::dev::drill_chat;
 namespace SN = coop::dev::atv_spawn_near;
 using ue_wrap::FVector;
 
-enum class Arm { Off, Wheel, Battery };
+enum class Arm { Off, Wheel, Battery, Spare };
 
 Arm ArmOf() {
     static const Arm a = [] {
         const std::string v = coop::config::ResolveEnum(::coop::config_registry::rows::atv_part_drill);
-        return v == "wheel" ? Arm::Wheel : v == "battery" ? Arm::Battery : Arm::Off;
+        return v == "wheel" ? Arm::Wheel : v == "battery" ? Arm::Battery : v == "spare" ? Arm::Spare : Arm::Off;
     }();
     return a;
 }
@@ -68,14 +71,14 @@ const char* const  kSayKey   = "atvpart key ";
 const char* const  kSayState = "atvpart state ";
 const char* const  kSayDone  = "atvpart done";
 
-const wchar_t* PartClass() { return ArmOf() == Arm::Wheel ? L"prop_atvWheel_C" : L"prop_atvcarbattery_C"; }
-const wchar_t* PartItem() { return ArmOf() == Arm::Wheel ? L"atvwheel" : L"atvcarbattery"; }
+const wchar_t* PartClass() { return ArmOf() != Arm::Battery ? L"prop_atvWheel_C" : L"prop_atvcarbattery_C"; }
+const wchar_t* PartItem() { return ArmOf() != Arm::Battery ? L"atvwheel" : L"atvcarbattery"; }
 
 // What a peer's copy holds: the tyre mask, whether a battery is fitted, and the part's world props (a
 // hand item and its mirrors are no world props).
 struct State {
-    int mask = -1, battery = -1, props = -1;
-    bool operator==(const State& o) const { return mask == o.mask && battery == o.battery && props == o.props; }
+    int mask = -1, battery = -1, props = -1, spare = -1;
+    bool operator==(const State& o) const { return mask == o.mask && battery == o.battery && props == o.props && spare == o.spare; }
 };
 
 ue_wrap::CachedObjRef g_atv;
@@ -85,8 +88,11 @@ int PartProps() {
     int n = 0;
     for (void* a : R::FindObjectsByClass(PartClass()))
         if (a && R::IsLive(a) && !R::NameStartsWith(R::NameOf(a), L"Default__") &&
-            !coop::hand_item::IsHandAxisActor(a))
-            ++n;
+            !coop::hand_item::IsHandAxisActor(a)) {
+            using Reg = coop::element::Registry;
+            const auto id = Reg::Get().EidForActor(a);
+            if (Reg::IsAllowedHostAllocatedEid(id)) ++n;
+        }
     return n;
 }
 
@@ -94,7 +100,7 @@ bool ReadState(State& out) {
     void* atv = g_atv.Get();
     AC::Snapshot snap;
     if (!atv || (!AC::Resolved() && !AC::Resolve()) || !AC::Read(atv, snap)) return false;
-    out = State{snap.mask, snap.battery >= 0.f ? 1 : 0, PartProps()};
+    out = State{snap.mask, snap.battery >= 0.f ? 1 : 0, PartProps(), snap.hasSpare ? 1 : 0};
     return true;
 }
 
@@ -102,7 +108,7 @@ bool TheirState(State& out) {
     std::string rest;
     const std::string prefix = std::string(kSayState) + (Host() ? "C " : "H ");
     if (!DC::SeenRestOf(prefix, &rest)) return false;
-    return std::sscanf(rest.c_str(), "%d %d %d", &out.mask, &out.battery, &out.props) == 3;
+    return std::sscanf(rest.c_str(), "%d %d %d %d", &out.mask, &out.battery, &out.props, &out.spare) == 4;
 }
 
 State g_said{};
@@ -110,11 +116,16 @@ void SayStateOnChange() {
     State now{};
     if (!DC::PollDue() || !ReadState(now) || now == g_said) return;
     g_said = now;
+    for (void* a : R::FindObjectsByClass(PartClass())) {
+        if (!a || !R::IsLive(a) || R::NameStartsWith(R::NameOf(a), L"Default__")) continue;
+        UE_LOGI("[ATV-PROP] eid=%u key=%ls hand=%d", coop::element::Registry::Get().EidForActor(a),
+                ue_wrap::prop::GetKeyString(a).c_str(), coop::hand_item::IsHandAxisActor(a));
+    }
     char line[64];
-    std::snprintf(line, sizeof(line), "%s%c %d %d %d", kSayState, Who(), now.mask, now.battery, now.props);
+    std::snprintf(line, sizeof(line), "%s%c %d %d %d %d", kSayState, Who(), now.mask, now.battery, now.props, now.spare);
     DC::Say(line);
-    UE_LOGI("[ATV-PART-DRILL] [%c] state mask=0x%X battery fitted=%d part props=%d", Who(), now.mask, now.battery,
-            now.props);
+    UE_LOGI("[ATV-PART-DRILL] [%c] state mask=0x%X battery fitted=%d part props=%d spare=%d", Who(), now.mask, now.battery,
+            now.props, now.spare);
 }
 
 bool JoinOver(coop::net::Session& s) {
@@ -128,7 +139,7 @@ bool JoinOver(coop::net::Session& s) {
     return false;
 }
 
-enum class Step { Start, Named, Remove, Hand, Fit, Done };
+enum class Step { Start, Named, Empty, Reequip, Remove, Hand, Fit, Refund, Done };
 Step g_step = Step::Start;
 uint64_t g_stepMs = 0;
 bool g_acted = false;
@@ -139,6 +150,7 @@ const char* Name(Step s) {
     switch (s) {
     case Step::Remove: return "unbolt";
     case Step::Fit:    return "fit";
+    case Step::Refund: return "refund";
     default:           return "?";
     }
 }
@@ -156,6 +168,7 @@ void Verdict(bool pass, const char* fmt, ...) {
     va_start(ap, fmt);
     std::vsnprintf(msg, sizeof(msg), fmt, ap);
     va_end(ap);
+    if (!pass && !Host()) DC::Say("atvpart failed");
     if (pass) UE_LOGI("[ATV-PART-DRILL] [%c] PASS %s", Who(), msg);
     else      UE_LOGW("[ATV-PART-DRILL] [%c] FAIL %s", Who(), msg);
     Go(Step::Done);
@@ -219,6 +232,12 @@ void TickHost(coop::net::Session& s) {
             AC::WritePresence(atv, static_cast<uint8_t>(snap.mask | kBit), snap.hasSpare);
             AC::CallVerb(atv, AC::Verb::UpdTires);
         }
+        if (ArmOf() == Arm::Spare && !snap.hasSpare) {
+            snap.spareDur = 80.f;
+            AC::WriteAccumulators(atv, snap);
+            AC::WritePresence(atv, snap.mask, true);
+            AC::CallVerb(atv, AC::Verb::UpdSpareTire);
+        }
         if (ArmOf() == Arm::Battery && snap.battery < 0.f) {
             AC::WriteBattery(atv, kFixtureCharge);
             AC::CallVerb(atv, AC::Verb::UpdBattery);
@@ -230,15 +249,16 @@ void TickHost(coop::net::Session& s) {
         return Go(Step::Named);
     }
     case Step::Named: {
+        if (DC::SeenHas("atvpart failed")) return Verdict(false, "client failed");
         if (!DC::SeenHas(kSayDone)) return;
         const auto st = coop::atv_part_intent::GetStats();
         const unsigned long long ran = st.ran - g_statsAtStart.ran, refused = st.refused - g_statsAtStart.refused;
         State mine{};
         ReadState(mine);
-        if (ran != 2 || refused != 0)
-            return Verdict(false, "the host ran %llu asked changes and refused %llu (2 and 0 wanted)", ran, refused);
-        return Verdict(true, "the host ran both asked changes and refused none; mask=0x%X battery fitted=%d part "
-                       "props=%d", mine.mask, mine.battery, mine.props);
+        const auto refunds = st.refunded - g_statsAtStart.refunded;
+        const bool ok = ran == 2 && refused == 1 && refunds == (ArmOf() == Arm::Spare ? 1 : 0);
+        return Verdict(ok, "ran=%llu refused=%llu refunds=%llu mask=0x%X battery=%d spare=%d props=%d",
+                       ran, refused, static_cast<unsigned long long>(refunds), mine.mask, mine.battery, mine.spare, mine.props);
     }
     default:
         return;
@@ -249,6 +269,11 @@ void TickHost(coop::net::Session& s) {
 
 bool CallFit(void* atv, void* held) {
     void* player = coop::players::Registry::Get().Local();
+    if (ArmOf() == Arm::Spare) {
+        const int off = R::FindPropertyOffset(R::ClassOf(atv), L"lookAtSpareTireBox");
+        if (off < 0) return false;
+        *reinterpret_cast<uint8_t*>(static_cast<uint8_t*>(atv) + off) = 1;
+    }
     if (ArmOf() == Arm::Wheel) {
         void* fn = R::FindDispatchFunctionCached(R::ClassOf(atv), L"putTire");
         if (!fn) return false;
@@ -264,6 +289,7 @@ bool CallFit(void* atv, void* held) {
 
 void TickClient(coop::net::Session& s) {
     const bool wheel = ArmOf() == Arm::Wheel;
+    const bool spare = ArmOf() == Arm::Spare;
     switch (g_step) {
     case Step::Start: {
         if (!JoinOver(s)) return;
@@ -278,7 +304,7 @@ void TickClient(coop::net::Session& s) {
         }
         const bool ready = g_atv.Get() && AP::Resolve() && ReadState(g_base) && TheirState(theirs) &&
                            theirs == g_base && coop::atv_sync::ReadTable(g_key, view) && view.syncerSlot == 0 &&
-                           (wheel ? (g_base.mask & kBit) != 0 : g_base.battery == 1);
+                           (wheel ? (g_base.mask & kBit) != 0 : spare ? g_base.spare == 1 : g_base.battery == 1);
         if (!ready) {
             if (InStepMs() > kStartBoundMs)
                 Verdict(false, "fixture: the named ATV with its part on never stood on both peers under the host's "
@@ -289,6 +315,24 @@ void TickClient(coop::net::Session& s) {
         }
         g_statsAtStart = coop::atv_part_intent::GetStats();
         // The host judges an unbolt against the tool in the sender's hand.
+        if (spare) return Go(Step::Remove);
+        if (!coop::dev::drill_hand::TakeIntoHandNow(L"tool_w", L"prop_wrenchtool_C"))
+            return Verdict(false, "first equip failed");
+        return Go(Step::Empty);
+    }
+    case Step::Empty: {
+        if (InStepMs() < kHandMs) return;
+        if (!coop::dev::drill_hand::TakeIntoHandNow(L"", nullptr)) return Verdict(false, "empty hand failed");
+        return Go(Step::Reequip);
+    }
+    case Step::Reequip: {
+        if (InStepMs() < kHandMs) return;
+        if (!g_acted) {
+            if (!AP::RunUnscrew(g_atv.Get(), wheel ? kWheel : -1)) return Verdict(false, "empty hand call failed");
+            g_acted = true;
+            g_stepMs = coop::net::NowMs();
+            return;
+        }
         if (!coop::dev::drill_hand::TakeIntoHandNow(L"tool_w", L"prop_wrenchtool_C"))
             return Verdict(false, "unbolt: the client's hand did not take a wrench");
         return Go(Step::Remove);
@@ -298,15 +342,22 @@ void TickClient(coop::net::Session& s) {
             if (InStepMs() < kHandMs) return;  // the wrench reaches the host's record of the hand
             g_acted = true;
             g_stepMs = coop::net::NowMs();
-            const bool ran = AP::RunUnscrew(g_atv.Get(), wheel ? kWheel : -1);
+            bool ran = false;
+            if (spare) {
+                void* atv = g_atv.Get();
+                void* fn = atv ? R::FindDispatchFunctionCached(R::ClassOf(atv), L"actionOptionIndex") : nullptr;
+                if (!fn) return Verdict(false, "spare action missing");
+                ue_wrap::ParamFrame f(fn);
+                ran = f.valid() && f.Set<uint8_t>(L"action", 7) && ue_wrap::Call(atv, f);
+            } else ran = AP::RunUnscrew(g_atv.Get(), wheel ? kWheel : -1);
             const auto st = coop::atv_part_intent::GetStats();
             UE_LOGI("[ATV-PART-DRILL] [C] ran the wrench's last step on %s: dispatched=%d, asked of the host %llu",
-                    wheel ? "wheel 0" : "the battery", ran ? 1 : 0,
+                    wheel ? "wheel 0" : spare ? "the spare" : "the battery", ran ? 1 : 0,
                     static_cast<unsigned long long>(st.asked - g_statsAtStart.asked));
-            if (st.asked == g_statsAtStart.asked)
+            if (st.asked != g_statsAtStart.asked + (spare ? 1 : 2))
                 return Verdict(false, "unbolt: the client's body was not cancelled and asked of the host");
         }
-        const State want{wheel ? g_base.mask & ~kBit : g_base.mask, wheel ? g_base.battery : 0, g_base.props + 1};
+        const State want{wheel ? g_base.mask & ~kBit : g_base.mask, wheel || spare ? g_base.battery : 0, g_base.props + 1, spare ? 0 : g_base.spare};
         if (Stands(want)) Go(Step::Hand);
         return;
     }
@@ -340,11 +391,32 @@ void TickClient(coop::net::Session& s) {
                 return Verdict(false, "fit: the client's body was not cancelled and asked of the host");
             if (after && R::IsLive(after)) return Verdict(false, "fit: the part stayed in the client's hand");
         }
-        const State want{g_base.mask, g_base.battery, g_base.props + 1};
+        const State want{g_base.mask, g_base.battery, g_base.props + 1, g_base.spare};
         if (!Stands(want)) return;
+        if (spare) return Go(Step::Refund);
         DC::Say(kSayDone);
         return Verdict(true, "the unbolt and the fit each stood on both peers: mask=0x%X battery fitted=%d, one part "
                        "prop more than at the start", want.mask, want.battery);
+    }
+    case Step::Refund: {
+        if (!g_acted) {
+            if (!coop::dev::drill_hand::TakeIntoHandNow(PartItem(), PartClass()))
+                return Verdict(false, "second spare equip failed");
+            g_acted = true;
+            g_stepMs = coop::net::NowMs();
+            return;
+        }
+        if (InStepMs() < kHandMs) return;
+        // Simulate a stale empty-box observation while the host already has the first wheel.
+        if (void* held = coop::hand_item::LocalHandActor(); held && R::IsLive(held)) {
+            if (!AC::WritePresence(g_atv.Get(), static_cast<uint8_t>(g_base.mask), false) ||
+                !CallFit(g_atv.Get(), held)) return Verdict(false, "second stow failed");
+            AC::WritePresence(g_atv.Get(), static_cast<uint8_t>(g_base.mask), true);
+            return;
+        }
+        if (!Stands({g_base.mask, g_base.battery, g_base.props + 2, 1})) return;
+        DC::Say(kSayDone);
+        return Verdict(true, "spare taken, stowed, second wheel returned on both peers");
     }
     default:
         return;

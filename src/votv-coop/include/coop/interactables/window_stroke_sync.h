@@ -35,4 +35,12 @@ void Tick();
 // Session teardown: drop queued dabs and release the brush material.
 void OnDisconnect();
 
+struct Stats {
+    uint64_t accepted = 0;
+    uint64_t refusedReach = 0;
+    uint64_t sent = 0;
+    uint64_t applied = 0;
+};
+Stats DebugStats();
+
 }  // namespace coop::window_stroke_sync

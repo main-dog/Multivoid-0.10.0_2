@@ -77,6 +77,9 @@ struct Parked {
 constexpr auto kParkedHoldsPending = std::chrono::seconds(5);
 
 std::unordered_map<std::wstring, std::vector<Holder>> g_byKey;
+// Slot serials survive unindex/reindex of the same object. A second object
+// makes a key-only death ambiguous for the rest of this world.
+std::unordered_map<std::wstring, int32_t> g_firstSerial;
 std::unordered_map<int32_t, SlotEntry>                g_bySlot;
 std::vector<Parked>                                   g_parked;  // born while still loading
 // Moves on every change of the two tables above: a holder filed, dropped or re-filed, a seed, the end of a hold.
@@ -189,6 +192,8 @@ void Index(void* obj, int32_t idx, KeyField f) {
     std::wstring keyStr = R::ToString(key);
     const int32_t serial = R::AllocateSlotSerial(idx);
     ++g_version;
+    auto [first, inserted] = g_firstSerial.try_emplace(keyStr, serial);
+    if (!inserted && first->second != serial) first->second = -1;
     g_byKey[keyStr].push_back(Holder{obj, idx, serial, key});
     g_bySlot[idx] = SlotEntry{obj, serial, key, std::move(keyStr)};
     ++g_sum.reindexed;
@@ -516,6 +521,7 @@ void TrySeed() {
     const auto t0 = Clock::now();
     if (OI::DrainAll() == SIZE_MAX) return;
     g_byKey.clear();
+    g_firstSerial.clear();
     g_bySlot.clear();
     g_parked.clear();
     ++g_version;
@@ -619,6 +625,7 @@ void End() {
     g_wanted = false;
     g_live = false;
     g_byKey.clear();
+    g_firstSerial.clear();
     g_bySlot.clear();
     g_parked.clear();
     ++g_version;
@@ -635,6 +642,11 @@ void Tick() {
 }
 
 Read Resolve(const std::wstring& key, void** out) { return Ask(key, nullptr, out, /*catchUp=*/true); }
+
+bool ReusedKey(const std::wstring& key) {
+    const auto it = g_firstSerial.find(key);
+    return it != g_firstSerial.end() && it->second == -1;
+}
 
 void* Find(const std::wstring& key) {
     void* actor = nullptr;

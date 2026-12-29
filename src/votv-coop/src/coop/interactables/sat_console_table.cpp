@@ -62,6 +62,12 @@ void Split(const std::wstring& line, std::wstring& command, std::wstring& arg) {
     arg = space == std::wstring::npos ? line : line.substr(space + 1);
 }
 
+// Commands that stay strictly local to the typing player's screen/UI.
+const wchar_t* const kLocalCommands[] = {
+    L"help", L"clear", L"cls", L"dir", L"exit", L"quit", L"meta", L"pc", L"pos",
+    L"ping", L"sv.target", L"sv.locate", L"tr.target", L"sd.target", L"cr.target",
+};
+
 }  // namespace
 
 Runs Classify(const std::wstring& line) {
@@ -69,7 +75,10 @@ Runs Classify(const std::wstring& line) {
     Split(line, command, arg);
     if (Listed(command, kHostCommands)) return Runs::OnHost;
     if (EqualsNoCase(command, L"debug") && Listed(arg, kHostDebugRows)) return Runs::OnHost;
-    return Runs::Here;
+    if (Listed(command, kLocalCommands)) return Runs::Here;
+    // RAW-619 (#99): unrecognized commands also flow through the host terminal so all viewers
+    // see the echo + <r>err</> line on the shared console log.
+    return command.empty() ? Runs::Here : Runs::OnHost;
 }
 
 bool SpawnsEveryCall(const std::wstring& line) {

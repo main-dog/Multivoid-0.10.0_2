@@ -324,6 +324,8 @@ void ClientForms(uint64_t since) {
 
 }  // namespace
 
+bool QuestContact(void* plush, void* other) { return plush && other && ClientHit(plush, other); }
+
 bool IsDrill(const std::string& n) { return n == "erieQuest" || n == "erieForms"; }
 
 void ClientStep(const std::string& name) {

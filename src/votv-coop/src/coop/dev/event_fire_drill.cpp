@@ -65,6 +65,7 @@ uint64_t g_firedMs = 0;
 bool     g_done = false;
 bool     g_walked = false;  // the host's player was put at event_fire_walk after the fire
 int      g_craftStep = 0;   // soltoClean: 0 before the craft's box overlap is called, 1 before its `opened`, 2 after
+size_t   g_storyStep = 0;
 bool     g_ghosts = false;  // spawnBlackFog: the fog's spawnGhost was called
 bool     g_forced = false;  // the event's level box, when it has one, was forced after the arm
 
@@ -251,9 +252,17 @@ void TickPlace() {
 }  // namespace
 
 void Tick(coop::net::Session* session) {
+    if (!ThePlan().name.empty() && session && session->connected() &&
+        (coop::roster::LocalIsHost() ? ClientInWorld(*session) : coop::players::Registry::Get().Local() != nullptr))
+        coop::dev::world_event_drill::Sample(ThePlan().name, coop::roster::LocalIsHost());
     if (session) TickPlace();
     // A treehouse drill's client stands its own treehouse once its session is up, so that the refusal of the treehouse's
     // timer body is shown on a peer that has one.
+    if (!g_clientTreehouse && session && session->connected() && !coop::roster::LocalIsHost() &&
+        ThePlan().name == "b13Story" && coop::players::Registry::Get().Local()) {
+        g_clientTreehouse = true;
+        StandTreehouse("C");
+    }
     if (!g_clientTreehouse && session && session->connected() && !coop::roster::LocalIsHost() && IsTreehouseDrill(ThePlan().name)) {
         const uint64_t t = coop::net::NowMs();
         if (!g_clientSeenMs) g_clientSeenMs = t;
@@ -281,6 +290,8 @@ void Tick(coop::net::Session* session) {
     // The game mode's timer events' client half: what this peer shows, and its own roll (coop/dev/gamemode_drill).
     if (session && session->connected() && !coop::roster::LocalIsHost() && coop::dev::gamemode_drill::IsGamemodeDrill(ThePlan().name))
         coop::dev::gamemode_drill::ClientStep(ThePlan().name);
+    if (session && session->connected() && !coop::roster::LocalIsHost() && ThePlan().name == "b13Orbit")
+        coop::dev::gamemode_drill::ClientStep("gmUfoBall");
     // The base computer's signal spawns and the prank spawners, the client half (coop/dev/signal_drill).
     if (session && session->connected() && !coop::roster::LocalIsHost()) coop::dev::signal_drill::ClientStep(ThePlan().name);
     // The actors a joiner is owed after the last client left: what this peer holds of the class (coop/dev/join_leftovers_drill).
@@ -290,12 +301,21 @@ void Tick(coop::net::Session* session) {
     const uint64_t now = coop::net::NowMs();
     if (!g_firedMs) {
         if (!ClientInWorld(*session)) return;
+        if (ThePlan().name == "spawnBlackFog" && LiveInstanceOf(L"blackFog_C")) {
+            // A rejoining guest must observe the original fog and its surviving ghosts.
+            g_firedMs = now;
+            g_ghosts = true;
+            UE_LOGI("[EVENT-FIRE-DRILL] [H] keeping existing black fog");
+            return;
+        }
         if (!g_readyMs) g_readyMs = now;
         if (now - g_readyMs < kSettleMs) return;
         const ET::EventInfo* found = nullptr;
         // `graystankUnfold` is `graystank` plus the box's unfolding called by the drill (below). The treehouse drills fire
         // no event: each stands the treehouse and calls its own trySpawnPigShooter.
         std::string eventName = ThePlan().name == "graystankUnfold" ? "graystank" : ThePlan().name;
+        if (ThePlan().name == "b13Story") eventName = "soltoClean";
+        if (ThePlan().name == "b13Orbit") eventName = "graysforest";
         // A join-leftovers drill fires its event once: after a client's rejoin the host still holds the actor, and a second
         // fire would mint another.
         if (const char* ev = coop::dev::join_leftovers_drill::EventOf(ThePlan().name)) {
@@ -307,7 +327,7 @@ void Tick(coop::net::Session* session) {
                 return;
             }
         }
-        if (IsTreehouseDrill(ThePlan().name)) StandTreehouse("H");
+        if (IsTreehouseDrill(ThePlan().name) || ThePlan().name == "b13Story") StandTreehouse("H");
         for (const ET::EventInfo& ev : ET::Events())
             if (eventName == ev.name) { found = &ev; break; }
         if (TickerDrillOf(ThePlan().name) || IsTreehouseDrill(ThePlan().name) || coop::dev::cave_drill::IsCaveDrill(ThePlan().name) ||
@@ -443,7 +463,8 @@ void Tick(coop::net::Session* session) {
     }
     // The Soltomia craft waits for a body in its box and then for its door: the drill calls the craft's own two
     // events, as the box and the door do, 10 s and 40 s on, and moves no player.
-    if (ThePlan().name == "soltoClean" && g_craftStep < 2 && now - g_firedMs >= (g_craftStep == 0 ? 10000u : 40000u)) {
+    if ((ThePlan().name == "soltoClean" || ThePlan().name == "b13Story") &&
+        g_craftStep < 2 && now - g_firedMs >= (g_craftStep == 0 ? 10000u : 40000u)) {
         namespace R = ue_wrap::reflection;
         const wchar_t* const fnName = g_craftStep == 0
             ? L"BndEvt__soltomiaCleaning_Box_K2Node_ComponentBoundEvent_0_ComponentBeginOverlapSignature__DelegateSignature"
@@ -457,6 +478,46 @@ void Tick(coop::net::Session* session) {
         }
         UE_LOGI("[EVENT-FIRE-DRILL] [H] the craft's %s called: %d", g_craftStep == 0 ? "box overlap" : "opened", ran ? 1 : 0);
         ++g_craftStep;
+    }
+    if (ThePlan().name == "b13Orbit") {
+        const auto age = now-g_firedMs;
+        if (age >= 22000) coop::dev::gamemode_drill::HostStep("gmUfoBall", age-22000);
+        if (g_storyStep == 0 && age >= 50000) {
+            ++g_storyStep;
+            for (const auto& ev : ET::Events()) if (std::string(ev.name) == "rozitalHole") {
+                UE_LOGI("[B13-ORBIT] rozitalHole ran=%d",ET::Trigger(ev));
+                break;
+            }
+        }
+        if (g_storyStep == 1 && age >= 57000) {
+            ++g_storyStep;
+            auto* controller = LiveInstanceOf(L"event_bottomHoleController_C");
+            auto* player = coop::players::Registry::Get().Local();
+            const int off = controller ? ue_wrap::reflection::FindPropertyOffset(ue_wrap::reflection::ClassOf(controller),L"Box") : -1;
+            void* comp = off >= 0 ? *reinterpret_cast<void**>(static_cast<uint8_t*>(controller)+off) : nullptr;
+            ue_wrap::FVector at{};
+            const bool moved = player && comp && ue_wrap::engine::TryGetComponentLocation(comp,at) &&
+                               ue_wrap::engine::TeleportTo(player,at,{});
+            UE_LOGI("[B13-ORBIT] hole Box moved=%d at=%.0f,%.0f,%.0f",moved,at.X,at.Y,at.Z);
+        }
+    }
+    if (ThePlan().name == "b13Story") {
+        // Independent stimuli on the same save. Log every result, including absent menu entries.
+        struct Step { unsigned seconds; const char* name; };
+        static constexpr Step story[] = {
+            {60,"graysforest"}, {80,"picnic"}, {96,"destroyPicnic"},
+            {108,"treehouse_0"}, {114,"treehouse_1"}, {120,"treehouse_2"},
+            {126,"treehouse_3"}, {132,"treehouse_4"}, {138,"treehouse_5"},
+            {150,"obelisk"}, {154,"forceObelisk"}, {175,"rozitalHole"}
+        };
+        if (g_storyStep < sizeof(story)/sizeof(story[0]) && now-g_firedMs >= story[g_storyStep].seconds*1000u) {
+            const auto& step = story[g_storyStep++];
+            bool ok = false;
+            if (std::string(step.name) == "forceObelisk") ok = coop::dev::event_force::ForceNow("obelisk");
+            else for (const auto& ev : ET::Events())
+                if (std::string(step.name) == ev.name) { ok = ET::Trigger(ev); break; }
+            UE_LOGI("[B13-STORY] t=%u %s ran=%d", step.seconds, step.name, ok);
+        }
     }
     // The black fog mints its eyes once it is full, five minutes in: the drill makes the host's fog full 12 s on and
     // calls its own spawnGhost, three times (a roll whose point is off the navmesh mints nothing).
@@ -489,6 +550,7 @@ void OnDisconnect() {
     g_forced = false;
     g_walked = false;
     g_craftStep = 0;
+    g_storyStep = 0;
     g_ghosts = false;
     g_tickerTries = 0;
     g_tickerMade = false;

@@ -40,4 +40,8 @@ void OnReliable(const coop::net::EventSnapshotPayload& payload);
 // Teardown: drop the begin times, clear the session.
 void OnDisconnect();
 
+// Periodic reconciler (~2 s): prune dead/null senders from activeEvents_senders and clamp
+// activeEvents to the live sender count so destroyed events never lock saving/sleeping (RAW-683).
+void Tick();
+
 }  // namespace coop::event_active_sync

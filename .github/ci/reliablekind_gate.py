@@ -155,7 +155,7 @@ for _k in ("AuthHello", "AuthChallenge", "AuthProof"):
     }
 
 CASE = re.compile(r"case\s+(?:coop::)?(?:net::)?ReliableKind::(\w+)\s*:")
-ENUM_BLOCK = re.compile(r"enum class ReliableKind\s*:\s*uint8_t\s*\{(.*?)\n\};", re.S)
+ENUM_BLOCK = re.compile(r"enum class ReliableKind\s*:\s*uint16_t\s*\{(.*?)\n\};", re.S)
 # Name required; value optional (an implicit-increment enumerator is still a KIND, and the
 # first version of this regex demanded `= <decimal>` at exactly four spaces -- so a row
 # written `NewLane,` was not parsed at all and check 1 never asked it for a receiver. The
@@ -341,6 +341,9 @@ def check(tree: dict):
     for name, value in enums.items():
         if value is not None:
             by_value.setdefault(value, []).append(name)
+    bound = re.search(r"v <= static_cast<int>\(ReliableKind::(\w+)\)", tree[SESSION])
+    if by_value and (not bound or enums.get(bound[1]) != max(by_value)):
+        fails.append("RelayedKindsAreClientAuthored must check through the highest ReliableKind")
     for value, names in sorted(by_value.items()):
         if len(names) > 1:
             fails.append(f"{PROTO}: ReliableKind value {value} is claimed by {', '.join(names)} -- two kinds on one "

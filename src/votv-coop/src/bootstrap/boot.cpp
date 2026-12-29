@@ -34,6 +34,7 @@
 #include "ue_wrap/core/script_gate.h"
 #include "ue_wrap/core/sdk_profile.h"
 #include "ue_wrap/engine/actor_end_play.h"
+#include "ue_wrap/engine/particle_collision.h"
 
 #include <windows.h>
 
@@ -244,6 +245,12 @@ DWORD WINAPI BootThread(LPVOID rawTag) {
                                              "notifications.");
         StandDownUnsupportedBuild();
         return 0;
+    }
+    char pwRed[16] = {};
+    if (::GetEnvironmentVariableA("VOTVCOOP_PARTICLE_WORKERS_RED", pwRed, sizeof(pwRed)) > 0 && pwRed[0] == '1') {
+        UE_LOGW("boot: RED ARM particle_workers_red -- the colliding particles stay on the engine's workers");
+    } else {
+        ue_wrap::particle_collision::KeepOnGameThread();
     }
     // The boot passed: the world checks are owed, and the report says so until they write. The popup that names
     // a game this Multivoid was not made for is armed now, so it shows on the overlay's first frame.

@@ -13,6 +13,7 @@
 #include "coop/props/prop_throw.h"
 #include "coop/props/remote_prop.h"
 
+#include "ue_wrap/actors/container_inventory.h"
 #include "ue_wrap/actors/growing_plant.h"
 #include "ue_wrap/actors/prop.h"
 #include "ue_wrap/core/call.h"
@@ -70,6 +71,9 @@ unsigned long long                g_plantCancelled = 0;   // the cancelled calls
 ue_wrap::ObjKeyedCache<bool, 24>  g_said[kRows];   // the owner classes whose first cancelled call has been said
 ue_wrap::ObjKeyedCache<bool, 24>  g_heldSaid[kRows];
 ContainerBreakDedup               g_breakDedup;
+int                               g_containerBreakOwner = 0;
+uintptr_t                         g_containerBreakBit = 0;
+void*                             g_breakFn[kRows] = {};
 
 R::ParamOffset g_damageOff[kRows] = {R::ParamOffset{L"damage"}, R::ParamOffset{L"damage"}, R::ParamOffset{L"damage"}};
 R::ParamOffset g_impactOff{L"impact"};
@@ -162,6 +166,8 @@ sg::Verdict HoldLethal(Row row, const sg::Call& c, void* owner) {
     if (row == kImpact) {
         const auto eid = coop::element::Registry::Get().EidForActor(owner);
         if (!g_breakDedup.Allow(static_cast<uint32_t>(eid), coop::net::NowMs())) {
+            UE_LOGI("prop_damage_gate: deduplicated repeat lethal impactDamage on eid=%u within 250 ms",
+                    static_cast<unsigned>(eid));
             return sg::Verdict::Cancel;
         }
         coop::prop_throw::DeferredBreak b;
@@ -205,6 +211,11 @@ sg::Verdict Judge(Row row, const sg::Call& c, void* owner) {
         // prop even when the host refuses the election. The owner's call carries no health to judge it by: the
         // component's own call, which it makes, is judged instead.
         if (row != kOwnerFire && AuthoredByPendingSeqOnly(owner) && Lethal(row, c)) return HoldLethal(row, c, owner);
+        if (ue_wrap::container_inventory::IsContainer(owner)) {
+            if (g_containerBreakBit == 0) g_containerBreakBit = sg::ScopeBitFor(&g_containerBreakOwner);
+            g_breakFn[row] = c.function;
+            if (g_containerBreakBit != 0) sg::MarkScope(c, g_containerBreakBit);
+        }
         return sg::Verdict::Run;
     }
 
@@ -244,11 +255,20 @@ bool AuthoredHere(void* prop) {
     return coop::prop_syncer::AuthorsActorHere(prop);
 }
 
+bool ContainerBreakInFlight() {
+    if (g_containerBreakBit == 0) return false;
+    for (int i = 0; i < kRows; ++i) {
+        if (g_breakFn[i] && (sg::ScopeBits(g_breakFn[i]) & g_containerBreakBit) != 0)
+            return true;
+    }
+    return false;
+}
+
 void ReplayAtGrant(void* actor) {
     coop::prop_throw::DeferredBreak b;
     if (!coop::prop_throw::TakeBreak(actor, &b)) return;
     void* const comp = b.comp.Alive() ? b.comp.Get() : nullptr;
-    void* const fn = comp ? R::FindFunction(R::ClassOf(comp), L"impactDamage") : nullptr;
+    void* const fn = comp ? R::FindDispatchFunctionCached(R::ClassOf(comp), L"impactDamage") : nullptr;
     ue_wrap::ParamFrame f(fn);
     if (!fn || !f.valid()) {
         UE_LOGW("prop_damage_gate: the held impactDamage cannot replay -- its component is gone or has no such function");
@@ -315,6 +335,7 @@ void OnDisconnect() {
     for (int i = 0; i < kRows; ++i) {
         g_cancelled[i] = 0;
         g_held[i] = 0;
+        g_breakFn[i] = nullptr;
         g_said[i].Clear();
         g_heldSaid[i].Clear();
     }

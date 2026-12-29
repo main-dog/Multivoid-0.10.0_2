@@ -13,12 +13,14 @@
 #include "coop/element/registry.h"
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
+#include "coop/player/hand_item.h"
 #include "coop/player/players_registry.h"
 #include "coop/player/roster_ledger.h"   // PerSlotState: the refusal throttle leaves with its sender
 #include "coop/player/remote_player.h"   // the sender's puppet body, its reach
 #include "coop/props/prop_echo_suppress.h"   // MarkArbiterConsumedKey
 #include "coop/props/prop_element_tracker.h"
 #include "coop/props/prop_key_index.h"
+#include "coop/props/prop_snapshot.h"
 
 #include "ue_wrap/actors/prop.h"
 #include "ue_wrap/core/cached_obj_ref.h"
@@ -115,9 +117,13 @@ void SendResult(coop::net::Session* s, uint8_t slot, coop::net::CoinGunResultCod
 // Returns whether to log: every path here is reachable from the trust boundary at any rate, so
 // the first five are logged, then every tenth to a hundred, then every hundredth, per code, so
 // a flood of one reason cannot hide the first of another.
-bool Refuse(coop::net::Session* s, uint8_t slot, coop::net::CoinGunResultCode code) {
+bool Refuse(coop::net::Session* s, uint8_t slot, coop::net::CoinGunResultCode code,
+            void* propToRestore = nullptr) {
     g_salesRefused.fetch_add(1, std::memory_order_relaxed);
     SendResult(s, slot, code, 0);
+    if (propToRestore && R::IsLive(propToRestore)) {
+        coop::prop_snapshot::ExpressPropToSlot(propToRestore, static_cast<int>(slot));
+    }
     // Per sender as well as per code: a global counter would let one peer's flood silence another's
     // first legitimate refusal.
     static coop::roster_ledger::PerSlotState<std::array<uint32_t, 8>> sSeen;
@@ -210,7 +216,7 @@ void OnReliable(const uint8_t* payload, int len, uint8_t senderSlot) {
         const auto tok = coop::element::IntentTarget::ForClientIntent(*s, senderSlot, kGunReachUU);
         const coop::element::IntentSubject sub = tok.Authorize(prop);
         if (!sub) {
-            const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::TooFarAway);
+            const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::TooFarAway, prop);
             if (logIt) UE_LOGW("coingun[host]: REFUSED slot=%u artifact='%ls' -- REASON=too-far-away "
                     "(verdict=%s dist=%.0f allowed=%.0f; 'no-body' with -1 for both means the sender "
                     "has no puppet here that took a pose, so there is no body to measure a reach from, "
@@ -237,8 +243,37 @@ void OnReliable(const uint8_t* payload, int len, uint8_t senderSlot) {
     }
 
     void* gun = FindLiveGun();
+    void* tempGun = nullptr;
+    if (!gun && (coop::hand_item::HeldClassIs(senderSlot, kGunClassName) ||
+                 coop::hand_item::LastHeldClassIs(senderSlot, kGunClassName))) {
+        void* gunCls = R::FindClass(kGunClassName);
+        ue_wrap::FVector loc{};
+        if (gunCls && E::TryGetActorLocation(prop, loc)) {
+            coop::prop_echo_suppress::ScopedMirrorSpawn mirrorScope;
+            void* actor = E::BeginDeferredSpawn(gunCls, loc, ue_wrap::FRotator{});
+            if (actor) {
+                coop::prop_echo_suppress::MarkMirrorSpawn(actor);
+                if (E::FinishDeferredSpawn(actor, loc, ue_wrap::FRotator{})) {
+                    tempGun = actor;
+                    gun = actor;
+                } else {
+                    coop::prop_echo_suppress::MarkIncomingDestroy(actor);
+                    E::DestroyActor(actor);
+                }
+            }
+        }
+    }
+    struct TempGunGuard {
+        void* actor;
+        ~TempGunGuard() {
+            if (actor && R::IsLive(actor)) {
+                coop::prop_echo_suppress::MarkIncomingDestroy(actor);
+                E::DestroyActor(actor);
+            }
+        }
+    } tempGunGuard{tempGun};
     if (!gun) {
-        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::NoGun);
+        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::NoGun, prop);
         if (logIt) UE_LOGW("coingun[host]: REFUSED slot=%u artifact='%ls' -- REASON=no-live-coingun. Nothing in "
                 "our world can execute `sell` (the sender's hand mirror may have been stowed within "
                 "the RTT). We mint nothing rather than inventing an instance: a CDO executor "
@@ -249,7 +284,7 @@ void OnReliable(const uint8_t* payload, int len, uint8_t senderSlot) {
 
     // Price it from our own copy.
     if (!g_sellObjectFn || !g_libCdo) {
-        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::HostInternal);
+        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::HostInternal, prop);
         if (logIt) UE_LOGW("coingun[host]: REFUSED slot=%u artifact='%ls' -- REASON=sellObject-unresolved",
                 senderSlot, artifact.c_str());
         return;
@@ -258,7 +293,7 @@ void OnReliable(const uint8_t* payload, int len, uint8_t senderSlot) {
     const R::FName propName = ue_wrap::fname_utils::StringToFName(propNameStr);
     ue_wrap::ParamFrame f(g_sellObjectFn);
     if (!f.valid()) {
-        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::HostInternal);
+        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::HostInternal, prop);
         if (logIt) UE_LOGW("coingun[host]: REFUSED slot=%u artifact='%ls' -- REASON=sellObject-frame-invalid",
                 senderSlot, artifact.c_str());
         return;
@@ -268,7 +303,7 @@ void OnReliable(const uint8_t* payload, int len, uint8_t senderSlot) {
     f.Set<void*>(L"objectToSell", prop);
     f.Set<void*>(L"__WorldContext", prop);
     if (!ue_wrap::Call(g_libCdo, f)) {
-        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::HostInternal);
+        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::HostInternal, prop);
         if (logIt) UE_LOGW("coingun[host]: REFUSED slot=%u artifact='%ls' -- REASON=sellObject-dispatch-failed",
                 senderSlot, artifact.c_str());
         return;
@@ -281,7 +316,7 @@ void OnReliable(const uint8_t* payload, int len, uint8_t senderSlot) {
         // refused never destroyed the prop and never authored a sale. Reaching here means the
         // peers' tables or prop names disagree. (Refusal by price is routine in single-player:
         // every loose-garbage row prices at 1 and is refused.)
-        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::NotSellable);
+        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::NotSellable, prop);
         if (logIt) UE_LOGW("coingun[host]: REFUSED slot=%u artifact='%ls' -- REASON=not-sellable (sellObject said "
                 "sold=0 for name='%ls'). Our prop is left UNMUTATED; the client's destroy still "
                 "lands, exactly as today. If this fires, the peers disagree about this prop's name "
@@ -295,17 +330,17 @@ void OnReliable(const uint8_t* payload, int len, uint8_t senderSlot) {
     void* meshComp = (g_offPropMesh >= 0)
         ? *reinterpret_cast<void* const*>(static_cast<const uint8_t*>(prop) + g_offPropMesh)
         : nullptr;
-    if (!g_sellFn) g_sellFn = R::FindFunction(R::ClassOf(gun), L"sell");   // cached
+    if (!g_sellFn) g_sellFn = R::FindDispatchFunctionCached(R::ClassOf(gun), L"sell");   // cached
     void* sellFn = g_sellFn;
     if (!sellFn) {
-        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::HostInternal);
+        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::HostInternal, prop);
         if (logIt) UE_LOGW("coingun[host]: REFUSED slot=%u artifact='%ls' -- REASON=sell-unresolved", senderSlot,
                 artifact.c_str());
         return;
     }
     ue_wrap::ParamFrame sf(sellFn);
     if (!sf.valid()) {
-        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::HostInternal);
+        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::HostInternal, prop);
         if (logIt) UE_LOGW("coingun[host]: REFUSED slot=%u artifact='%ls' -- REASON=sell-frame-invalid",
                 senderSlot, artifact.c_str());
         return;
@@ -316,7 +351,7 @@ void OnReliable(const uint8_t* payload, int len, uint8_t senderSlot) {
     if (!ok) {
         // The dispatch failed, so nothing was minted: the artifact is not consumed, and the seller
         // is not told it sold.
-        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::HostInternal);
+        const bool logIt = Refuse(s, senderSlot, coop::net::CoinGunResultCode::HostInternal, prop);
         if (logIt) UE_LOGE("coingun[host]: REFUSED slot=%u artifact='%ls' -- REASON=sell-dispatch-failed "
                 "(gun=%p comp=%p price=%d). No coins were minted and the artifact is NOT consumed.",
                 senderSlot, artifact.c_str(), gun, meshComp, points);
@@ -356,7 +391,7 @@ void InstallArbiter() {
     // is absent is a whole-array walk per try.
     if (!g_libCdo)        g_libCdo        = R::FindClassDefaultObject(L"lib_C");
     if (!g_sellObjectFn && g_libCdo)
-        g_sellObjectFn = R::FindFunction(R::ClassOf(g_libCdo), L"sellObject");
+        g_sellObjectFn = R::FindDispatchFunctionCached(R::ClassOf(g_libCdo), L"sellObject");
 }
 
 bool ArbiterResolved() { return g_sellObjectFn != nullptr; }

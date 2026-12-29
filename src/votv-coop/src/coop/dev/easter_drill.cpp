@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace coop::dev::easter_drill {
@@ -34,6 +35,7 @@ uint64_t g_lastSayHost = 0, g_lastSayClient = 0, g_clientSeenMs = 0, g_clientBun
 bool g_animCalled = false, g_bunnyEnded = false, g_cleaned = false;
 bool g_clientFin = false, g_clientEgg = false, g_clientRepeat = false;
 size_t g_notesBefore = 0;
+std::unordered_set<std::wstring> g_submitted;
 
 struct Collect {
     std::vector<void*> found;
@@ -84,9 +86,9 @@ bool SayDue(uint64_t sinceMs, uint64_t& last) {
 
 }  // namespace
 
-bool IsDrill(const std::string& name) { return name == "easterHunt"; }
+bool IsDrill(const std::string& name) { return name == "easterHunt" || name == "easterFinal"; }
 
-void ClientStep() {
+void ClientStep(bool complete) {
     const uint64_t now = coop::net::NowMs();
     if (!g_clientSeenMs) {
         g_clientSeenMs = now;
@@ -107,12 +109,23 @@ void ClientStep() {
         UE_LOGI("[EASTER-DRILL] [C] fin called on this peer's bunny copy (returned %d): it holds %zu egg(s) right after", ran ? 1 : 0,
                 Live(kEgg).size());
     }
-    if (!g_clientEgg && held >= 16000) {
-        g_clientEgg = true;
+    if ((!g_clientEgg && held >= 16000) || (complete && held >= 28000 && !Flag(bunny, L"collectedEggs"))) {
         const std::vector<void*> eggs = Live(kEgg);
+        void* egg = nullptr;
+        for (void* candidate : eggs) {
+            if (g_submitted.count(R::ToString(R::NameOf(candidate)))) continue;
+            egg = candidate;
+            break;
+        }
+        if (!egg) return;
+        const auto id = R::ToString(R::NameOf(egg));
         void* fn = R::FindDispatchFunctionCached(R::ClassOf(bunny), L"playerUsedOn");
         ue_wrap::ParamFrame f(fn);
-        const bool ran = !eggs.empty() && fn && f.valid() && f.Set<void*>(L"HoldObject", eggs.front()) && ue_wrap::Call(bunny, f);
+        const bool ran = fn && f.valid() && f.Set<void*>(L"HoldObject", egg) && ue_wrap::Call(bunny, f);
+        if (ran) {
+            g_clientEgg = true;
+            g_submitted.insert(id);
+        }
         UE_LOGI("[EASTER-DRILL] [C] an egg copy used on the bunny copy (returned %d): %zu egg(s) before, %zu right after", ran ? 1 : 0,
                 eggs.size(), Live(kEgg).size());
     }
@@ -127,7 +140,7 @@ void ClientStep() {
 
 constexpr uint64_t kEndBunnyMs = 100000, kCleanMs = 108000;   // the list watches 115 s
 
-void HostStep(uint64_t since) {
+void HostStep(uint64_t since, bool complete) {
     if (SayDue(since, g_lastSayHost)) Say("H", since);
     if (!g_animCalled && since >= 8000) {
         g_animCalled = true;
@@ -137,6 +150,7 @@ void HostStep(uint64_t since) {
         const bool ran = !zones.empty() && Call0(zones.front(), L"playAnimation");
         UE_LOGI("[EASTER-DRILL] [H] the level holds %zu zone(s); playAnimation called: %d", zones.size(), ran ? 1 : 0);
     }
+    if (complete) return;   // Observe the native ending, including its own cleanup.
     if (!g_bunnyEnded && since >= kEndBunnyMs) {
         g_bunnyEnded = true;
         const std::vector<void*> bunnies = Live(kBunny);
@@ -155,6 +169,7 @@ void HostStep(uint64_t since) {
 
 void OnDisconnect() {
     g_lastSayHost = g_lastSayClient = g_clientSeenMs = g_clientBunnyMs = 0;
+    g_submitted.clear();
     g_animCalled = g_bunnyEnded = g_cleaned = g_clientFin = g_clientEgg = g_clientRepeat = false;
     coop::easter_hunt::SetDrillCallsCount(false);
 }

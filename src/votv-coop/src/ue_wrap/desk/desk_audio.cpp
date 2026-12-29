@@ -2,10 +2,12 @@
 
 #include "ue_wrap/desk/desk_audio.h"
 
+#include "ue_wrap/core/cached_obj_ref.h"
 #include "ue_wrap/core/call.h"
 #include "ue_wrap/desk/console_desk.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/reflection.h"
+#include "ue_wrap/engine/engine.h"
 
 #include <chrono>
 #include <cstring>
@@ -29,10 +31,12 @@ const wchar_t* const kCompNames[kCompCount] = {
     L"audio_coord_pingLoop",    // 5 (loop)
     L"deny",                    // 6 (the refiner's refusal, fired by Activate)
 };
+static_assert(sizeof(kCompNames) / sizeof(kCompNames[0]) == kCompCount,
+              "kCompNames must match kCompCount");
 
 // ---- class-level resolves (persist across level reloads) ----
 void*   g_deskCls = nullptr;
-int32_t g_compOff[kCompCount] = {-1, -1, -1, -1, -1, -1};
+int32_t g_compOff[kCompCount] = {-1, -1, -1, -1, -1, -1, -1};
 bool    g_offsetsResolved = false;
 
 void*   g_playFn = nullptr;       // AudioComponent:Play(StartTime)
@@ -42,6 +46,10 @@ void*   g_activateFn = nullptr;   // ActorComponent:Activate(bReset)
 void*   g_deactivateFn = nullptr; // ActorComponent:Deactivate() -- the deck stop edge
 int32_t g_sigOff = -1;            // signalSound ObjectProperty -- NOT in the wire table
 int32_t g_soundOff = -1;          // AudioComponent::Sound (USoundBase*)
+int32_t g_attSettingsOff = -1;    // AudioComponent::AttenuationSettings (USoundAttenuation*)
+int32_t g_allowSpatOff = -1;      // AudioComponent::bAllowSpatialization bitfield
+uint8_t g_allowSpatMask = 0;
+bool    g_corrdsAttenuated = false;
 int32_t g_activeByteOff = -1;     // ActorComponent::bIsActive bitfield
 uint8_t g_activeMask = 0;
 
@@ -88,6 +96,36 @@ void RefreshInstanceCache() {
     g_sigComp = sig;
     g_desk = d;
     g_deskIdx = R::InternalIndexOf(d);
+    g_corrdsAttenuated = false;
+    // Spatialize all desk audio components with a tight room-range attenuation so clicks/beeps
+    // and cursor loops do not carry across the whole base (RAW-524 / RAW-403).
+    if (g_attSettingsOff >= 0) {
+        static ue_wrap::CachedObjRef sDeskAtt;
+        void* att = sDeskAtt.Get();
+        if (!att) {
+            ue_wrap::engine::SoundAttenuationConfig cfg{};
+            cfg.extents[0]      = 350.f;   // full volume within 3.5 m
+            cfg.falloffDistance = 2500.f;  // silent beyond ~28.5 m
+            att = ue_wrap::engine::SpawnSoundAttenuation(cfg);
+            if (att) {
+                sDeskAtt.Set(att);
+                UE_LOGI("desk_audio: created room attenuation %p (r=3.5m, falloff=25m)", att);
+            }
+        }
+        if (!att) att = R::FindObject(L"att_default", L"SoundAttenuation");
+        if (att) {
+            for (int i = 0; i < kCompCount; ++i) {
+                if (!g_comps[i]) continue;
+                *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(g_comps[i]) + g_attSettingsOff) = att;
+                if (g_allowSpatOff >= 0) {
+                    uint8_t& b = *(reinterpret_cast<uint8_t*>(g_comps[i]) + g_allowSpatOff);
+                    b = static_cast<uint8_t>(b | g_allowSpatMask);
+                }
+            }
+            g_corrdsAttenuated = true;
+            UE_LOGI("desk_audio: spatialized all %d desk audio component(s)", kCompCount);
+        }
+    }
     g_compsValid = true;
 }
 
@@ -117,6 +155,8 @@ bool EnsureResolved() {
             if (!g_playFn)     g_playFn = R::FindFunction(audioCls, L"Play");
             if (!g_setSoundFn) g_setSoundFn = R::FindFunction(audioCls, L"SetSound");
             if (g_soundOff < 0) g_soundOff = R::FindPropertyOffset(audioCls, L"Sound");
+            if (g_attSettingsOff < 0) g_attSettingsOff = R::FindPropertyOffset(audioCls, L"AttenuationSettings");
+            if (g_allowSpatOff < 0) R::FindBoolProperty(audioCls, L"bAllowSpatialization", g_allowSpatOff, g_allowSpatMask);
         }
         if (actorCompCls) {
             if (!g_setActiveFn) g_setActiveFn = R::FindFunction(actorCompCls, L"SetActive");
@@ -280,6 +320,16 @@ void ResetCache() {
     g_sigComp = nullptr;
     g_cueCache.clear();
     g_nextResolveTry = {};
+}
+
+bool DebugVerifyOffsets(int& resolvedCount, int32_t& denyOff, bool& attenuated) {
+    EnsureResolved();
+    resolvedCount = 0;
+    for (int i = 0; i < kCompCount; ++i)
+        if (g_compOff[i] > 0) ++resolvedCount;
+    denyOff = g_compOff[6];
+    attenuated = g_corrdsAttenuated;
+    return g_offsetsResolved && resolvedCount == kCompCount && denyOff > 0;
 }
 
 }  // namespace ue_wrap::desk_audio

@@ -466,6 +466,25 @@ void OnDisconnect() {
     g_session.store(nullptr, std::memory_order_release);
 }
 
+bool HostReleaseAnchoredByKey(const std::wstring& key, uint8_t requesterSlot) {
+    if (!GT::IsGameThread() || !IsHost() || key.empty()) return false;
+    for (size_t i = 0; i < g_adopted.size(); ++i) {
+        void* actor = g_adopted[i].ref.Get();
+        if (!actor) continue;
+        SaveRecord rec;
+        if (!H::CaptureRecord(actor, rec) || rec.key != key) continue;
+        const uint8_t owner = g_adopted[i].ownerSlot;
+        const uint16_t seq = g_adopted[i].seq;
+        E::DestroyActor(actor);
+        SendDestroyFor(owner, seq, /*anchored=*/true);
+        g_adopted.erase(g_adopted.begin() + static_cast<ptrdiff_t>(i));
+        UE_LOGI("hook_anchor: released anchored hook '%ls' (owner=%u seq=%u) for requester slot %u",
+                key.c_str(), (unsigned)owner, (unsigned)seq, (unsigned)requesterSlot);
+        return true;
+    }
+    return false;
+}
+
 }  // namespace coop::hook_anchor
 
 namespace coop::hook_sync::detail {

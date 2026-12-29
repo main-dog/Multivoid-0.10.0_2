@@ -99,4 +99,8 @@ float SlotVolume(int slot);
 void  SetThresholdDb(float db);
 void  SetGainDb(float db);
 
+// Diagnostic helpers for B14 drill.
+bool DebugGetSlotAudio(int slot, bool& posValid, float& gainL, float& gainR);
+void DebugForceSpeakerPos(int slot, float x, float y, float z, bool valid);
+
 }  // namespace coop::voice_chat

@@ -50,6 +50,8 @@ struct Plate {
 
 struct Snapshot {
     int   count = 0;
+    float viewportW = 0.f;   // PlayerController::GetViewportSize (for DPI/Vulkan mapping)
+    float viewportH = 0.f;
     Plate plates[coop::players::kMaxPeers];
 };
 
@@ -96,5 +98,8 @@ bool VisibleForSlot(int slot);
 void Install(coop::net::Session* session);
 void ResetSlots();
 void OnSlotDisconnected(int slot);
+
+// B15.2 (RAW-680): occlusion-trace throttle diagnostics. Any thread.
+void DebugTraceStats(uint64_t& traces, uint64_t& cacheHits);
 
 }  // namespace coop::nameplate

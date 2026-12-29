@@ -18,6 +18,7 @@
 #include <string>
 
 namespace coop::dev::world_event_drill {
+void Sample(const std::string& name, bool host);
 
 // Every name this file has steps for, the table's two (earthTp, arirShip) included.
 bool IsWorldEventDrill(const std::string& name);

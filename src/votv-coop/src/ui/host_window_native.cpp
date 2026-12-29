@@ -675,7 +675,11 @@ void OnMenuTick(void* menu, void* switcher) {
         // A standing version warning takes the line, in the game's out-of-date red.
         const bool warning = !g_conflictLine.empty();
         std::string cur = warning ? g_conflictLine : sm::HostStatus();
-        if (cur != g_lastStatus) { g_lastStatus = cur; SetText(g_status, Widen(cur), warning ? kBad : kText); }
+        if (cur != g_lastStatus) {
+            g_lastStatus = cur;
+            const bool failed = warning || cur.rfind("Host failed", 0) == 0;
+            SetText(g_status, Widen(cur), failed ? kBad : kText);
+        }
     }
 }
 

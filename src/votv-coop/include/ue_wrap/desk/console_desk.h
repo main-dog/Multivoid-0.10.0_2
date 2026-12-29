@@ -256,6 +256,11 @@ bool ApplyVisualizerMode(bool spectrogram);
 // Game thread.
 bool RepaintRemap();
 
+// Repaint the refiner cap level button tag (button_comp_maxLevel::ComponentTags[0]) and widget
+// text (text_comp_maxLvl) from comp_maxLevel and physMods containing byte 3 (RAW-350/521/580).
+// False while the desk or atlas widget is not live. Game thread.
+bool RepaintCompMaxLevelLabel();
+
 // The deck-playback replay surface (deck_play_sync): the reflected desk playSignal and
 // stopSound, parameterless. playSignal reads the selected index and gates on active play, a
 // valid index and decoded at least size internally; the caller pre-checks the

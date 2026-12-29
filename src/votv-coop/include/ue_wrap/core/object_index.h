@@ -17,6 +17,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace ue_wrap::object_index {
 
@@ -43,6 +44,7 @@ size_t Backlog();
 
 using InstanceFn = void (*)(void* ctx, void* obj, int32_t index);
 using ClassFn    = void (*)(void* ctx, void* cls, void* anyInstance);
+using ClassPred  = bool (*)(void* cls, void* ctx);
 
 // Every live instance of exactly `cls` (not its subclasses), in no particular order: each entry's
 // slot still holds it, it is not unreachable, and its class is `cls`. Returns the count handed out.
@@ -51,6 +53,12 @@ size_t ForEachInstance(void* cls, InstanceFn fn, void* ctx);
 
 // Every class with at least one such instance, with one of them. Same contract.
 size_t ForEachClass(ClassFn fn, void* ctx);
+
+// RAW-074: class-indexed instance lookup helpers (avoid walking GUObjectArray).
+// Calls DrainAll() first so results are current to the call, then appends live instances to `out`.
+// Returns the number of instances appended. Game thread.
+size_t InstancesOf(const wchar_t* className, std::vector<void*>& out);
+size_t InstancesWhere(ClassPred pred, void* predCtx, std::vector<void*>& out);
 
 // A number that moves whenever a class gains its first listed instance or loses its last. ClassByName
 // answers null while a class loads, and the class finishing moves no number, so a list derived from
@@ -101,8 +109,8 @@ void SetObserver(const Observer& o);
 // unlink for a death, which carries the class the slot was listed under (a tenant replaced before its own
 // death drained is reported dead too). Seeded objects are not reported, so a listener enumerates what it
 // needs with ForEachInstance when it starts. A death's object may already be freed: compare its pointer,
-// never read through it. A callback must not create or destroy objects. At most four, a second add of the
-// same callbacks a no-op; false when full. Game thread. Source keeps entity listeners the same way
+// never read through it. A callback must not create or destroy objects. Repeated registrations with the
+// same callbacks and context are a no-op. Game thread. Source keeps entity listeners the same way
 // (reference/source-sdk-2013/src/game/server/entitylist.h:343, IEntityListener).
 struct Listener {
     void* ctx;

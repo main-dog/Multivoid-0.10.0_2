@@ -6,7 +6,9 @@
 #include "coop/config/config_registry.h"
 #include "coop/interactables/cremator_state.h"      // the cremator a door belongs to, and the want held for it
 #include "coop/interactables/interactable_sync.h"   // the lane's key, for the lines
+#include "coop/net/protocol.h"
 #include "coop/net/session.h"
+#include "coop/net/wire_key_util.h"
 #include "coop/session/net_pump.h"                  // IsInAnnouncedWorld: a client's own world load runs natively
 
 #include "ue_wrap/core/log.h"
@@ -130,8 +132,8 @@ sg::Verdict OnDoorOpenPre(const sg::Call& call) {
     return sg::Verdict::Cancel;
 }
 
-// Before the body, on a client: a press of the fuel valve is refused and not sent. The pour runs from `gasAmount`,
-// which does not cross, so the copy holds no fuel to show; the host pours until the gasoline package carries it.
+// Before the body, on a client: a press of the fuel valve is cancelled locally and forwarded to the host
+// via GasolineIntent(kValveToggle) (RAW-457/RAW-610).
 sg::Verdict OnValvePre(const sg::Call& call) {
     if (GuardOff() || !OnClient()) return sg::Verdict::Run;
     if (!call.object || !C::IsCremator(call.object)) return sg::Verdict::Run;
@@ -149,15 +151,18 @@ sg::Verdict OnValvePre(const sg::Call& call) {
     if (!C::ReadLookingAtValve(call.object, valve) || !valve) return sg::Verdict::Run;
     if (C::ReadLookingAtHandle(call.object, handle) && handle) return sg::Verdict::Run;  // the handle's press
     ++g_valveRefused;
+    const std::wstring key = coop::interactable_sync::CrematorKey(call.object);
+    if (auto* s = g_session.load(std::memory_order_acquire); s && s->connected() && !key.empty()) {
+        coop::net::GasolineIntentPayload p{};
+        p.op = coop::net::gas_op::kValveToggle;
+        coop::net::WireKeyFromString(key, p.key);
+        s->SendReliableToSlot(0, coop::net::ReliableKind::GasolineIntent, &p, sizeof(p));
+    }
     const uint64_t now = NowMs();
     if (!g_valveEver || now - g_valveLastMs > kBurstGapMs) {
         ++g_valveBursts;
-        UE_LOGI("[CREMATOR-GUARD] a client cannot open the cremator's fuel valve until the gasoline package carries the "
-                "fuel; the host pours (key='%ls', burst #%llu)", coop::interactable_sync::CrematorKey(call.object).c_str(),
-                static_cast<unsigned long long>(g_valveBursts));
-        // The first press of a burst only: the player is told through the game's own hint, as the machine does for its
-        // own refusals.
-        ue_wrap::votv_lib::AddHint(kValveHint, kHintRefusal, call.object);
+        UE_LOGI("[CREMATOR-GUARD] forwarded client fuel valve toggle to host (key='%ls', burst #%llu)",
+                key.c_str(), static_cast<unsigned long long>(g_valveBursts));
     }
     g_valveEver = true;
     g_valveLastMs = now;

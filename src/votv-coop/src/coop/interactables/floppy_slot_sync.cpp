@@ -44,7 +44,7 @@ constexpr uint64_t kSweepMs = 1000;   // the server lane's own cadence
 // The identity is the device's index in its kind's own list, and the list is the gamemode's
 // servers[]: the level places the boxes, so both peers build the same order. The cap is
 // serverbox_sync's, for the same reason -- one lane must not address a box the other cannot.
-constexpr size_t kMaxDevices = 64;
+constexpr size_t kMaxDevices = 256;  // RAW-312/314: DeviceKey-addressed cap
 
 // One slot entry's ceiling is disc_record::MaxBodyBytes(), the record lane's too: what one blob carries, less the
 // set's own head. A disc takes 32 writes (31 on a laptop), and an sv.request row costs 1.6 KB here (a dish's
@@ -179,10 +179,32 @@ void ParkUnsendable(FS::DeviceKind kind, size_t index, void* device, const char*
     g_retry.erase(key);
 }
 
+void PutKey(std::vector<uint8_t>& b, const std::string& key) {
+    const uint16_t len = static_cast<uint16_t>(key.size() <= 128 ? key.size() : 128);
+    PutU16(b, len);
+    b.insert(b.end(), key.data(), key.data() + len);
+}
+
+bool ReadKey(Reader& r, std::string& out) {
+    const uint16_t len = r.U16();
+    if (!r.ok || len > 128 || r.off + len > r.n) { r.ok = false; return false; }
+    out.assign(reinterpret_cast<const char*>(r.p + r.off), len);
+    r.off += len;
+    return true;
+}
+
+size_t FindDeviceByKey(FS::DeviceKind kind, const std::vector<void*>& devices, const std::string& key) {
+    if (kind == FS::DeviceKind::Laptop) return devices.empty() ? SIZE_MAX : 0;
+    for (size_t i = 0; i < devices.size(); ++i) {
+        if (devices[i] && R::IsLive(devices[i]) && SB::DeviceKey(devices[i]) == key) return i;
+    }
+    return SIZE_MAX;
+}
+
 // A slot that packs within the ceiling (raw or deflated), or nothing.
-bool PackOne(uint8_t index, const Slot& cur, std::vector<uint8_t>& out) {
+bool PackOne(const std::string& devKey, const Slot& cur, std::vector<uint8_t>& out) {
     out.clear();
-    out.push_back(index);
+    PutKey(out, devKey);
     PackSlot(out, cur);
     return out.size() <= coop::disc_record::MaxBodyBytes() && coop::blob_chunks::FitsOnWire(out);
 }
@@ -190,8 +212,8 @@ bool PackOne(uint8_t index, const Slot& cur, std::vector<uint8_t>& out) {
 // Pack a set of devices into canonical blobs, split at the slot cap so one huge slot cannot take
 // the whole set down with it. Returns the blobs to send, in order.
 std::vector<std::vector<uint8_t>> PackCanonicalSet(
-    FS::DeviceKind kind, const std::vector<std::pair<uint8_t, Slot>>& entries,
-    std::vector<uint8_t>* droppedOut = nullptr) {
+    FS::DeviceKind kind, const std::vector<std::pair<size_t, std::pair<std::string, Slot>>>& entries,
+    std::vector<size_t>* droppedOut = nullptr) {
     std::vector<std::vector<uint8_t>> blobs;
     size_t i = 0;
     while (i < entries.size()) {
@@ -199,16 +221,13 @@ std::vector<std::vector<uint8_t>> PackCanonicalSet(
         uint16_t count = 0;
         while (i < entries.size()) {
             std::vector<uint8_t> one;
-            one.push_back(entries[i].first);
-            PackSlot(one, entries[i].second);
+            PutKey(one, entries[i].second.first);
+            PackSlot(one, entries[i].second.second);
             if (one.size() > coop::disc_record::MaxBodyBytes()) {
                 if (droppedOut) droppedOut->push_back(entries[i].first);
                 ++i;
                 continue;
             }
-            // Keep a whole entry together, and multi-entry batches within the raw blob size so
-            // small slots stay fast; a single entry between MaxBlobBytes() and MaxInflatedBytes()
-            // travels deflated on its own.
             if (count > 0 && body.size() + one.size() + coop::disc_record::kSlotSetHeadBytes >
                                  coop::blob_chunks::MaxBlobBytes())
                 break;
@@ -309,9 +328,10 @@ void HostBroadcastOne(coop::net::Session* s, FS::DeviceKind kind, size_t index, 
         g_retry.erase(ShadowKey(kind, index));
         return;
     }
+    const std::string devKey = (kind == FS::DeviceKind::Laptop) ? std::string("laptop") : SB::DeviceKey(device);
     std::vector<uint8_t> body;
-    if (!PackOne(static_cast<uint8_t>(index), cur, body)) {
-        ParkUnsendable(kind, index, device, "past the size ceiling", body.size());
+    if (devKey.empty() || !PackOne(devKey, cur, body)) {
+        ParkUnsendable(kind, index, device, "past the size ceiling or empty key", body.size());
         return;
     }
     std::vector<uint8_t> blob;
@@ -342,9 +362,10 @@ void ClientClaim(coop::net::Session* s, FS::DeviceKind kind, size_t index, void*
         ParkUnsendable(kind, index, device, "its rows did not read", 0);
         return;
     }
+    const std::string devKey = (kind == FS::DeviceKind::Laptop) ? std::string("laptop") : SB::DeviceKey(device);
     std::vector<uint8_t> body;
-    if (!PackOne(static_cast<uint8_t>(index), cur, body)) {
-        ParkUnsendable(kind, index, device, "past the size ceiling", body.size());
+    if (devKey.empty() || !PackOne(devKey, cur, body)) {
+        ParkUnsendable(kind, index, device, "past the size ceiling or empty key", body.size());
         return;
     }
     std::vector<uint8_t> blob;
@@ -379,24 +400,20 @@ bool SendConnectSetOf(coop::net::Session* s, int peerSlot, FS::DeviceKind kind) 
     if (!FS::EnsureResolved(kind)) return false;
     std::vector<void*> devices;
     const size_t n = ReadDevices(kind, devices);
-    std::vector<std::pair<uint8_t, Slot>> entries;
+    std::vector<std::pair<size_t, std::pair<std::string, Slot>>> entries;
     for (size_t i = 0; i < n; ++i) {
         void* d = devices[i];
         if (!d || !R::IsLive(d)) continue;
+        const std::string dk = (kind == FS::DeviceKind::Laptop) ? std::string("laptop") : SB::DeviceKey(d);
+        if (dk.empty()) continue;
         Slot cur;
         if (!ReadSlotOf(kind, d, cur)) continue;
-        // No prime here: the shadow tracks what the host last BROADCAST, and this set goes to one
-        // joiner. Priming it would swallow a change the already-connected peers have not had yet.
-        entries.emplace_back(static_cast<uint8_t>(i), std::move(cur));
+        entries.emplace_back(i, std::make_pair(dk, std::move(cur)));
     }
-    // Nothing to send is not the same as nothing to do: before the host's own world is up
-    // ReadDevices answers zero, and treating that as a delivered set would leave the joiner
-    // muted for the session -- it stays silent until a canonical lands. Inside sl_caves there are
-    // legitimately zero server boxes / laptops, so treat that as satisfied instead of failing 5x.
     if (entries.empty()) return ue_wrap::world_identity::IsInCavesWorld();
-    std::vector<uint8_t> dropped;
+    std::vector<size_t> dropped;
     auto blobs = PackCanonicalSet(kind, entries, &dropped);
-    for (uint8_t idx : dropped)
+    for (size_t idx : dropped)
         if (idx < n && devices[idx])
             ParkUnsendable(kind, idx, devices[idx], "past the size ceiling in the connect set", 0);
     int sent = 0;
@@ -565,15 +582,19 @@ void OnChunk(const coop::net::BlobChunkPayload& p, uint8_t senderSlot) {
                         kMaxClaimsPerWindow, static_cast<unsigned long long>(kRateWindowMs));
             return;
         }
-        const uint8_t index = r.U8();
-        // The entry is what the host re-publishes, so the ceiling is the sender's own: an entry the host could apply
-        // and then not pass on would leave it holding a disc no peer can be given.
-        const size_t entryBytes = blob.size() - r.off + 1;
+        std::string devKey;
+        if (!ReadKey(r, devKey)) {
+            UE_LOGW("floppy_slot_sync: malformed claim key from slot %u -- dropped",
+                    static_cast<unsigned>(senderSlot));
+            return;
+        }
+        const size_t entryBytes = blob.size() - r.off + 2 + devKey.size();
         if (entryBytes > coop::disc_record::MaxBodyBytes()) {
-            if (g_refusedOversize.insert(ShadowKey(kind, index)).second)
-                UE_LOGW("floppy_slot_sync: claim for device %u from slot %u is %zu B, past the %zu B ceiling -- "
+            const size_t fidx = FindDeviceByKey(kind, devices, devKey);
+            if (fidx != SIZE_MAX && g_refusedOversize.insert(ShadowKey(kind, fidx)).second)
+                UE_LOGW("floppy_slot_sync: claim for device '%s' from slot %u is %zu B, past the %zu B ceiling -- "
                         "refused (said once per device)",
-                        static_cast<unsigned>(index), static_cast<unsigned>(senderSlot), entryBytes,
+                        devKey.c_str(), static_cast<unsigned>(senderSlot), entryBytes,
                         coop::disc_record::MaxBodyBytes());
             return;
         }
@@ -583,9 +604,10 @@ void OnChunk(const coop::net::BlobChunkPayload& p, uint8_t senderSlot) {
                     static_cast<unsigned>(senderSlot));
             return;
         }
-        if (index >= n || !devices[index] || !R::IsLive(devices[index])) {
-            UE_LOGW("floppy_slot_sync: claim from slot %u names device %u of %zu -- dropped",
-                    static_cast<unsigned>(senderSlot), static_cast<unsigned>(index), n);
+        const size_t index = FindDeviceByKey(kind, devices, devKey);
+        if (index == SIZE_MAX || index >= n || !devices[index] || !R::IsLive(devices[index])) {
+            UE_LOGW("floppy_slot_sync: claim from slot %u names unknown device '%s' (of %zu) -- dropped",
+                    static_cast<unsigned>(senderSlot), devKey.c_str(), n);
             return;
         }
         // The type is the index the game's own eject spawns a disc class from, so a value its
@@ -603,6 +625,15 @@ void OnChunk(const coop::net::BlobChunkPayload& p, uint8_t senderSlot) {
         const bool held = ReadSlotOf(kind, devices[index], prev) && prev.st.floppyType >= 0;
         const std::wstring prevKey = held ? FS::ObjectDataKey(prev.c.objectData) : std::wstring();
         const std::wstring inKey = FS::ObjectDataKey(in.c.objectData);
+        // RAW-324: refuse overwriting an occupied slot with a DIFFERENT disc so neither disc is lost.
+        if (held && in.st.floppyType >= 0 && !SameDiscIdentity(prev, in, prevKey, inKey)) {
+            UE_LOGW("floppy_slot_sync: HOST REFUSED overwrite of occupied slot device=%u (kept type=%d key='%ls', "
+                    "rejected type=%d key='%ls' from slot=%u -- RAW-324)",
+                    static_cast<unsigned>(index), prev.st.floppyType, prevKey.c_str(),
+                    in.st.floppyType, inKey.c_str(), static_cast<unsigned>(senderSlot));
+            HostBroadcastOne(s, kind, index, devices[index]);
+            return;
+        }
         ApplySlot(kind, index, devices[index], in);
         UE_LOGI("floppy_slot_sync: HOST took slot claim (device=%u type=%d rw=%d rows=%zu key "
                 "'%ls') from slot %u -- answering with the canonical; the host's slot held type %d "
@@ -611,8 +642,7 @@ void OnChunk(const coop::net::BlobChunkPayload& p, uint8_t senderSlot) {
                 static_cast<unsigned>(senderSlot), prev.st.floppyType, prevKey.c_str(),
                 prev.c.data.size(),
                 !held || in.st.floppyType < 0 ? ""
-                : SameDiscIdentity(prev, in, prevKey, inKey) ? " -- OVERWROTE AN OCCUPIED SLOT (same key)"
-                                   : " -- OVERWROTE AN OCCUPIED SLOT HOLDING ANOTHER DISC");
+                : " -- same key update");
         // The re-publish IS the acknowledgement, and it goes to the author too: if the host's own
         // copy differs from what the claim said, the author is the peer that most needs correcting.
         HostBroadcastOne(s, kind, index, devices[index]);
@@ -640,13 +670,14 @@ void OnChunk(const coop::net::BlobChunkPayload& p, uint8_t senderSlot) {
     // Read the whole message before applying any of it: a device that does not parse refuses the canonical.
     // MTA's server does the same with a packet whose Read fails
     // (reference/mtasa-blue/Server/mods/deathmatch/logic/CPacketTranslator.cpp).
-    std::vector<std::pair<uint8_t, Slot>> entries;
+    std::vector<std::pair<std::string, Slot>> entries;
     entries.reserve(count);
     for (uint16_t k = 0; k < count && r.ok; ++k) {
-        const uint8_t index = r.U8();
+        std::string devKey;
+        if (!ReadKey(r, devKey)) break;
         Slot in;
         if (!ParseSlot(r, in)) break;
-        entries.emplace_back(index, std::move(in));
+        entries.emplace_back(std::move(devKey), std::move(in));
     }
     if (!r.ok) {
         UE_LOGW("floppy_slot_sync: canonical did not read at device %zu of %u -- dropped whole",
@@ -655,9 +686,9 @@ void OnChunk(const coop::net::BlobChunkPayload& p, uint8_t senderSlot) {
     }
     int applied = 0, skipped = 0, unchanged = 0;
     for (const auto& entry : entries) {
-        const uint8_t index = entry.first;
+        const size_t index = FindDeviceByKey(kind, devices, entry.first);
         const Slot& in = entry.second;
-        if (index >= n || !devices[index] || !R::IsLive(devices[index])) { ++skipped; continue; }
+        if (index == SIZE_MAX || index >= n || !devices[index] || !R::IsLive(devices[index])) { ++skipped; continue; }
         if (!FS::IsSlotType(in.st.floppyType)) { ++skipped; continue; }
         g_awaiting.erase(ShadowKey(kind, index));
         // [#39's report] What this write replaces. A live run applied two inserts of one disc within a
@@ -667,17 +698,28 @@ void OnChunk(const coop::net::BlobChunkPayload& p, uint8_t senderSlot) {
         Slot prev;
         const bool held = FS::ReadScalars(kind, devices[index], prevSt) && prevSt.floppyType >= 0 &&
                           ReadSlotOf(kind, devices[index], prev);
+        const std::wstring prevKey = held ? FS::ObjectDataKey(prev.c.objectData) : std::wstring();
+        const std::wstring inKey = FS::ObjectDataKey(in.c.objectData);
+        // RAW-324: if the local slot holds a DIFFERENT disc than the winning canonical, eject the
+        // losing local disc intact before applying the winner.
+        if (held && in.st.floppyType >= 0 && !SameDiscIdentity(prev, in, prevKey, inKey)) {
+            const bool ejected = (kind == FS::DeviceKind::Laptop)
+                ? ue_wrap::laptop::CallEjectDisc()
+                : SB::CallEjectFloppy(devices[index]);
+            UE_LOGW("floppy_slot_sync: CLIENT ejecting losing disc (device=%u type=%d key='%ls' ok=%d) "
+                    "before applying canonical (type=%d key='%ls' -- RAW-324)",
+                    static_cast<unsigned>(index), prev.st.floppyType, prevKey.c_str(),
+                    ejected ? 1 : 0, in.st.floppyType, inKey.c_str());
+        }
         if (!ApplySlot(kind, index, devices[index], in)) { ++unchanged; continue; }
         ++applied;
         if (!held || in.st.floppyType < 0) continue;
-        const std::wstring prevKey = FS::ObjectDataKey(prev.c.objectData);
-        const std::wstring inKey = FS::ObjectDataKey(in.c.objectData);
         UE_LOGI("floppy_slot_sync: CLIENT canonical wrote device=%u type=%d key '%ls' rows %zu over "
                 "an occupied slot: type %d key '%ls' rows %zu -- %s",
                 static_cast<unsigned>(index), in.st.floppyType, inKey.c_str(), in.c.data.size(),
                 prev.st.floppyType, prevKey.c_str(), prev.c.data.size(),
-                SameDiscIdentity(prev, in, prevKey, inKey) ? "OVERWROTE AN OCCUPIED SLOT (same key)"
-                                 : "OVERWROTE AN OCCUPIED SLOT HOLDING ANOTHER DISC");
+                SameDiscIdentity(prev, in, prevKey, inKey) ? "same key update"
+                                 : "ejected loser before winner");
     }
     g_haveCanonical[kindB] = true;
     if (kind == FS::DeviceKind::Laptop) g_laptopGen = gen;

@@ -25,7 +25,7 @@ struct State {
     bool    cordPowered       = false;  // cordPowered (inherited from prop_corded_C)
 };
 
-// True iff `actor`'s class IS prop_miner_C (exact match).
+// True iff `actor`'s class is prop_miner_C or one of its subclasses.
 bool IsMiner(void* actor);
 
 // Calls `cb` for every live non-CDO prop_miner_C in the current world.

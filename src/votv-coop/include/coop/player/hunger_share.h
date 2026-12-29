@@ -16,6 +16,9 @@ class Session;
 
 namespace coop::hunger_share {
 
+// Register lifecycle watch (mainPlayer_C::ReceiveBeginPlay) so respawned pawns reset foodDraining immediately.
+void Install();
+
 // Each peer, once a second. Game thread.
 void Tick(coop::net::Session* session);
 

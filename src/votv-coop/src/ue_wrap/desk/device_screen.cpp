@@ -4,6 +4,7 @@
 
 #include "ue_wrap/core/caller_locals.h"
 #include "ue_wrap/core/call.h"
+#include "ue_wrap/core/field_io.h"
 #include "ue_wrap/engine/engine.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/reflected_offset.h"
@@ -54,7 +55,7 @@ ClassSlot g_widgets[] = {
     { L"ui_arcade_invaders_C",          nullptr },  // -> "arcade:<posKey>"
 };
 const wchar_t* const g_widgetKeys[] = {
-    L"desk", L"sat", L"radar", L"reactor", L"laptop", nullptr, nullptr };
+    L"desk", nullptr, L"radar", L"reactor", L"laptop", nullptr, nullptr };
 
 // Device actor classes (the aim/deny side).
 ClassSlot g_devices[] = {
@@ -68,7 +69,7 @@ ClassSlot g_devices[] = {
     { L"prop_arcade_C",        nullptr },  // -> "arcade:<posKey>"
 };
 const wchar_t* const g_deviceKeys[] = {
-    L"desk", L"sat", L"radar", L"reactor", L"laptop", L"laptop", nullptr, nullptr };
+    L"desk", nullptr, L"radar", L"reactor", L"laptop", L"laptop", nullptr, nullptr };
 
 void* g_playerCls = nullptr;
 void* g_setActiveInterfaceFn = nullptr;
@@ -177,6 +178,40 @@ void EnsurePerInstanceDevice(size_t i) {
 }
 
 // Quantized-position identity for the per-instance devices (the turbine PosKey shape; both
+// Per-panel SAT console key: "sat_root" for ROOT (control_asdish == nullptr) or "sat_<dish>"
+// (RAW-525) so multiple SAT terminals no longer collide on one global "sat" lock.
+std::wstring SatPanelKey(void* panel) {
+    if (!panel || !R::IsLive(panel)) return L"sat_root";
+    static int32_t s_offDish = -1;
+    static int32_t s_offTech = -1;
+    if (s_offDish < 0) s_offDish = R::FindPropertyOffset(R::ClassOf(panel), L"control_asdish");
+    if (s_offDish >= 0) {
+        void* dish = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(panel) + s_offDish);
+        if (dish && R::IsLive(dish)) {
+            if (s_offTech < 0) s_offTech = R::FindPropertyOffset(R::ClassOf(dish), L"techName");
+            if (s_offTech >= 0) {
+                const std::wstring tn = ue_wrap::field_io::ReadFStringAt(dish, s_offTech);
+                if (!tn.empty() && tn != L"None") {
+                    std::wstring k = L"sat_";
+                    for (wchar_t ch : tn)
+                        k.push_back((ch >= 0x20 && ch < 0x7F && ch != L' ') ? ch : L'_');
+                    if (k.size() > 31) k.resize(31);
+                    return k;
+                }
+            }
+            ue_wrap::FVector loc{};
+            if (ue_wrap::engine::TryGetActorLocation(panel, loc)) {
+                wchar_t buf[32]{};
+                swprintf_s(buf, L"sat_%ld_%ld",
+                           std::lround(static_cast<double>(loc.X) / 100.0),
+                           std::lround(static_cast<double>(loc.Y) / 100.0));
+                return buf;
+            }
+        }
+    }
+    return L"sat_root";
+}
+
 // transformer panels and arcade props sit still in play -- the arcade is a physics prop, but its
 // key need only be stable while someone is INSIDE it, which freezes the player and leaves the
 // cabinet parked).
@@ -264,8 +299,19 @@ std::wstring ClassifyWidgetClaimKey(void* widget) {
     if (ue_wrap::notebook::IsEditorWidget(widget)) return PropKey(L"note_", ue_wrap::notebook::NotebookOf(widget));
     if (ue_wrap::notebook::IsPaperDrawWidget(widget)) return PropKey(L"draw_", ue_wrap::notebook::PaperOf(widget));
     FillWidgetSlotFromClass(cls);  // beta: resolve this widget's class from its own ClassOf (late-buy safe), inline before the match
-    for (size_t i = 0; i < 5; ++i)
-        if (g_widgets[i].cls && cls == g_widgets[i].cls) return g_widgetKeys[i];
+    for (size_t i = 0; i < 5; ++i) {
+        if (g_widgets[i].cls && cls == g_widgets[i].cls) {
+            if (i == 1) {
+                static int32_t s_offUsed = -1;
+                if (s_offUsed < 0) s_offUsed = R::FindPropertyOffset(cls, L"used");
+                void* panel = (s_offUsed >= 0)
+                    ? *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(widget) + s_offUsed)
+                    : nullptr;
+                return SatPanelKey(panel);
+            }
+            return g_widgetKeys[i];
+        }
+    }
     if (g_widgets[5].cls && cls == g_widgets[5].cls) {
         EnsurePerInstanceDevice(6);  // transformer device class + widgetInst offset (no-bypass guarantee)
         if (void* owner = FindOwnerByWidgetField(L"transformerMGPanel_C",
@@ -292,8 +338,12 @@ std::wstring ClassifyDeviceActorClaimKey(void* actor) {
     if (ue_wrap::notebook::IsNotebook(actor)) return PropKey(L"note_", actor);
     if (ue_wrap::notebook::IsDrawablePaper(actor)) return PropKey(L"draw_", actor);
     FillDeviceSlotFromClass(cls);  // beta: resolve this device's class from its own ClassOf (late-buy safe), inline before the match
-    for (size_t i = 0; i < 6; ++i)
-        if (g_devices[i].cls && cls == g_devices[i].cls) return g_deviceKeys[i];
+    for (size_t i = 0; i < 6; ++i) {
+        if (g_devices[i].cls && cls == g_devices[i].cls) {
+            if (i == 1) return SatPanelKey(actor);
+            return g_deviceKeys[i];
+        }
+    }
     if (g_devices[6].cls && cls == g_devices[6].cls) return PosKey(L"tfm_", actor);
     if (g_devices[7].cls && cls == g_devices[7].cls) return PosKey(L"arc_", actor);
     return {};

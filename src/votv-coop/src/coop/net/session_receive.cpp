@@ -8,6 +8,8 @@
 
 #include "coop/dev/traffic_census.h"
 #include "coop/dev/wire_census.h"
+#include "coop/config/config.h"
+#include "coop/config/config_registry.h"
 #include "coop/net/connect_history.h"  // Floods -- the source a flood ended stays refused
 #include "coop/net/net_clock.h"        // NowMs -- the probe's echo is timed on the net layer's clock
 #include "coop/net/peer_admission.h"   // the identity challenge every peer passes
@@ -28,10 +30,10 @@ namespace coop::net {
 
 namespace {
 // A kind the host relays from one client to the others must be one a client may author: the edge below would
-// otherwise refuse what the relay table forwards. Every byte value is checked, so a kind added to the relay
+// otherwise refuse what the relay table forwards. Every assigned value is checked, so a kind added to the relay
 // table without its authorship row fails the build here.
 constexpr bool RelayedKindsAreClientAuthored() {
-    for (int v = 0; v < 256; ++v) {
+    for (int v = 0; v <= static_cast<int>(ReliableKind::WorldActionState); ++v) {
         const auto k = static_cast<ReliableKind>(v);
         if (IsClientRelayableReliableKind(k) && AuthorshipOf(k) != ClientAuthorship::Client) return false;
     }
@@ -312,7 +314,11 @@ void Session::HandleMessage(int peerSlot, uint32_t hConn, const void* data, int 
             dev::wire_census::NoteReliable(routeSlot, static_cast<unsigned>(rh.kind));
         if (dev::traffic_census::Enabled())
             dev::traffic_census::NoteReliable(static_cast<unsigned>(rh.kind), static_cast<uint32_t>(len));
-        // Default deny at the edge (client_authorship.h): a kind no client may author, or a byte that names no
+        // Only the opt-in census uses empty 255/256 frames. Never apply them as gameplay.
+        if ((rh.kind == 255 || rh.kind == 256) && !rh.payloadLen &&
+            len == sizeof(PacketHeader) + sizeof(ReliableHeader) &&
+            config::ResolveFlag(config_registry::rows::kind_width_drill)) return;
+        // Default deny at the edge (client_authorship.h): a kind no client may author, or a value that names no
         // kind, is dropped here, counted by the budget ahead of the epoch latch and acted on by nothing below --
         // not diverted, echoed, inboxed or relayed. The first of each value in a session is said with its number,
         // the rest summed per window: MTA logs each refused event, and rate-limits only an unknown one, one line

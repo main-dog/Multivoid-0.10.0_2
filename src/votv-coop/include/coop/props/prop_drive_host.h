@@ -45,6 +45,7 @@ bool InAHand(void* actor);
 // The verb let go of `actor`: the prop coasts under the stream until it rests, then the end edge
 // fires. A no-op for an unclaimed actor. Game thread.
 void Release(void* actor);
+void ReleaseLifted(void* actor, uint32_t eid, uint8_t generation, uint32_t delayMs);
 
 // An instant push moved `actor`: stream it, coasting, until it rests. A prop a verb has claimed
 // stays claimed, and one already coasting starts its rest clock again; the refusals are Claim's.
@@ -52,9 +53,8 @@ void Release(void* actor);
 void Coast(void* actor, const char* reason);
 
 // A hand let go of `actor` and its body flies on this host (a client's release applied here, the host's own release):
-// Coast, when the prop is simulating and awake, has an element id and fewer than 32 props already coast. Past the
-// cap, or for a body at rest, a frozen, static or sleeping one, it does nothing and every peer's copy falls on its
-// own. `reason` names the release for the log. Game thread.
+// Coast when the prop is simulating and awake and has an element id.
+// The pose scheduler shares turns with falling births. Game thread.
 void CoastLetGo(void* actor, const char* reason);
 
 // A host-side write to `actor` (its pose or its physics, from a peer's message) takes the prop from the client that

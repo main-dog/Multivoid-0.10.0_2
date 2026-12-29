@@ -7,6 +7,11 @@
 #include "coop/net/session.h"
 #include "coop/player/players_registry.h"
 #include "ue_wrap/core/call.h"
+#include "ue_wrap/core/cached_obj_ref.h"
+#include "ue_wrap/core/ufunction_hook.h"
+#include "ue_wrap/engine/engine.h"
+#include <cmath>
+#include <vector>
 #include "ue_wrap/core/game_thread.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/object_index.h"
@@ -30,6 +35,7 @@ namespace GT = ue_wrap::game_thread;
 // pattern.
 std::atomic<coop::net::Session*> g_session{nullptr};
 
+UE_FACT_FN(kRowFinishLightning, "weather_lightning", L"GameplayStatics", L"FinishSpawningActor", Declared);
 UE_FACT_FN(kRowBeginDeferredSpawn, "weather_lightning", L"GameplayStatics", L"BeginDeferredActorSpawnFromClass",
            Declared);
 
@@ -46,28 +52,24 @@ bool g_observerRegistered = false;
 bool g_observerRefused = false;  // the observer table was full this session: a capacity fault, said once
 bool g_spawnPathRefused = false; // GameplayStatics lacks a part of the spawn path: a fact of the build
 
-// HOST POST observer on BeginDeferredActorSpawnFromClass. Fires for EVERY deferred spawn (it also
-// carries NPC and prop spawns); filtered by ActorClass == lightningStrike_C. The strike's actor
-// location IS the SpawnTransform translation.
-void OnSpawnPostLightning(void* /*self*/, void* /*function*/, void* params) {
-    if (!GT::IsGameThread()) return;       // defensive
-    if (!params) return;
-    if (g_spawnActorClassParamOff < 0 || g_spawnTransformParamOff < 0) return;
-    if (!g_lightningStrikeClass) return;
-
-    // ActorClass filter -- exact pointer match; lightningStrike_C has no subclasses in VOTV. A
-    // pointer compare, not a string walk, so this is safe to run on every spawn.
-    void* actorClass = *reinterpret_cast<void**>(
-        reinterpret_cast<uint8_t*>(params) + g_spawnActorClassParamOff);
-    if (actorClass != g_lightningStrikeClass) return;
-
+// One native return covers both the reflected call and Blueprint EX_CallMath.
+// Do not call back into the engine while the spawning graph is on the stack.
+std::vector<ue_wrap::CachedObjRef> g_strikes;
+void OnFinished(void*, void*, void* actor) {
+    if (!actor || !g_lightningStrikeClass || R::ClassOf(actor) != g_lightningStrikeClass) return;
     auto* s = g_session.load(std::memory_order_acquire);
-    if (!s || !s->connected()) return;
-    if (s->role() != coop::net::Role::Host) return;  // host-only sender
+    if (!s || !s->connected() || s->role() != coop::net::Role::Host) return;
+    for (const auto& pending : g_strikes) if (pending.Is(actor)) return;
+    if (g_strikes.size() < 128) g_strikes.emplace_back().Set(actor);
+    else UE_LOGW("weather: strike queue full");
+}
 
-    // Read SpawnTransform.Translation (16-byte FQuat first, then 12-byte
-    // FVector translation -- same layout as npc_sync uses).
-    const uint8_t* xform = reinterpret_cast<const uint8_t*>(params) + g_spawnTransformParamOff;
+void SendStrike(coop::net::Session* s, void* actor) {
+    ue_wrap::FVector at{};
+    if (!actor || !ue_wrap::engine::TryGetActorLocation(actor, at)) {
+        UE_LOGW("weather: strike ended before its position was readable");
+        return;
+    }
     coop::net::LightningStrikePayload p{};
     // The host stamps its own local Player Element id.
     {
@@ -76,10 +78,9 @@ void OnSpawnPostLightning(void* /*self*/, void* /*function*/, void* params) {
         p.senderElementId =
             (selfEid == coop::element::kInvalidId) ? 0u : selfEid;
     }
-    p.locX = *reinterpret_cast<const float*>(xform + 0x10);
-    p.locY = *reinterpret_cast<const float*>(xform + 0x14);
-    p.locZ = *reinterpret_cast<const float*>(xform + 0x18);
-
+    p.locX = at.X;
+    p.locY = at.Y;
+    p.locZ = at.Z;
     const bool sent = s->SendReliable(
         coop::net::ReliableKind::LightningStrike, &p, sizeof(p));
     if (!sent) {
@@ -133,29 +134,32 @@ bool TryResolve() {
 }
 
 bool RegisterHostObserver() {
-    if (g_observerRegistered || g_observerRefused) return true;
-    if (!TryResolve()) return false;
-    if (!GT::RegisterPostObserver(g_beginDeferredSpawn, &OnSpawnPostLightning)) {
-        g_observerRefused = true;
-        UE_LOGE("weather: lightning POST observer registration FAILED "
-                "(observer table full? bump kMaxObservers) -- no strike is sent this session");
+    if (g_observerRegistered) {
+        if (!g_strikes.empty()) {
+            std::vector<ue_wrap::CachedObjRef> strikes;
+            strikes.swap(g_strikes);
+            auto* s = g_session.load(std::memory_order_acquire);
+            if (s && s->connected() && s->role() == coop::net::Role::Host)
+                for (const auto& ref : strikes) SendStrike(s, ref.Get());
+        }
         return true;
     }
-    g_observerRegistered = true;
-    UE_LOGI("weather: HOST lightning POST observer registered on %ls @ %p "
-            "(ActorClass@%d, SpawnTransform@%d, lightningStrike_C=%p)",
-            P::name::BeginDeferredSpawnFn, g_beginDeferredSpawnFn,
-            g_spawnActorClassParamOff, g_spawnTransformParamOff,
-            g_lightningStrikeClass);
+    if (g_observerRefused) return true;
+    if (!TryResolve()) return false;
+    const auto finish = ue_wrap::facts::Resolve(kRowFinishLightning);
+    if (!finish) return false;
+    g_observerRegistered = ue_wrap::ufunction_hook::InstallPostHook(finish, OnFinished);
+    g_observerRefused = !g_observerRegistered;
+    if (g_observerRefused) UE_LOGE("weather: lightning finish hook refused");
+    else UE_LOGI("weather: HOST lightning FinishSpawningActor watch installed");
     return true;
 }
 
 void OnDisconnect() {
-    if (g_observerRegistered && g_beginDeferredSpawnFn) {
-        GT::UnregisterObservers(g_beginDeferredSpawnFn, &OnSpawnPostLightning);
-        g_observerRegistered = false;
-        UE_LOGI("weather: lightning OnDisconnect unregistered POST observer");
-    }
+    // Native return hooks stay installed. The session and role guards make them inert.
+    g_strikes.clear();
+    g_observerRegistered = false;
+    g_lightningStrikeClass = nullptr;
     g_observerRefused = false;
     // Clear cached session pointer so a stale Session* can't leak into the
     // next session's observer fires before SetSession is re-called.
@@ -177,6 +181,8 @@ void Apply(const coop::net::LightningStrikePayload& payload) {
         return;
     }
 
+    for (float coord : {payload.locX, payload.locY, payload.locZ})
+        if (!std::isfinite(coord) || std::fabs(coord) > coop::net::kMaxCoord) return;
     // Build FTransform at the received location. FTransform layout:
     //   FQuat Rotation (16 B, XYZW; the identity's W is the 0x0C write below)
     //   FVector Translation @ 0x10 (12 B)

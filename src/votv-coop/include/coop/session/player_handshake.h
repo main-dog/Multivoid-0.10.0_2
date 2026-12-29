@@ -95,6 +95,18 @@ void AnnounceLocalNickColor(coop::net::Session& session, uint32_t packed);
 bool HandleNickColorChange(coop::net::Session& session,
                            const coop::net::Session::ReliableMessage& msg);
 
+// Announce a mid-session display-name change (RAW-620): client -> host, host arbitrates uniqueness
+// and broadcasts canonical NickChange ([u8 slot][u8 len][UTF-8 nick]) to all ready clients.
+void AnnounceLocalNickname(coop::net::Session& session, const std::wstring& nick);
+
+// Session pointer stored by subsystems::Install / cleared on OnDisconnect for UI nickname updates.
+void SetSession(coop::net::Session* session);
+coop::net::Session* ActiveSession();
+
+// Handle a delivered NickChange ([u8 slot][u8 len][UTF-8 nick]). Game thread only.
+bool HandleNickChange(coop::net::Session& session,
+                      const coop::net::Session::ReliableMessage& msg);
+
 // Reset the per-slot caches; called from event_feed's session start, so a stop and start in one
 // process sees clean state.
 void Reset();

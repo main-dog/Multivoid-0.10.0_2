@@ -5,6 +5,8 @@
 #include "coop/net/net_clock.h"
 #include "coop/net/session.h"
 #include "coop/player/players_registry.h"
+#include "coop/player/sleep_sync.h"
+#include "coop/world/world_speed_sync.h"
 
 #include "ue_wrap/actors/effects.h"
 #include "ue_wrap/actors/sleep.h"
@@ -62,9 +64,12 @@ bool  g_haveCoffee = false;
 float g_foodBase = 0.f;
 float g_coffeeBase = 0.f;
 
-bool ConnectedClient() {
+bool ShouldRestAtNormalRate() {
     auto* s = g_session.load(std::memory_order_acquire);
-    return s && s->connected() && s->role() == coop::net::Role::Client;
+    if (!s || !s->connected()) return false;
+    if (s->role() == coop::net::Role::Client) return true;
+    // Host rests locally at normal world dilation while net.sleep_all=1 and someone else is awake (RAW-396).
+    return !coop::sleep_sync::WorldSleepSpeedupAllowed();
 }
 
 // The local player's body: the registry's (warm while the controller holds the sleeping pawn), else the
@@ -142,25 +147,25 @@ void EndRest(const char* why) {
 // factor again: it is put back to 1 here as well, and begins no new rest. A second call the game refused
 // leaves the world at the 1 the rest holds, which is legal and returns before the factor check.
 void OnSleepPost(const sg::Call&) {
-    if (!ConnectedClient()) return;
+    if (!ShouldRestAtNormalRate()) return;
     float asleep = 0.f;
     if (!V::Read(V::Field::Sleeping, &asleep) || asleep == 0.f) return;
     if (!SLP::EnsureResolved()) {
         UE_LOGE("sleep_rest: a sleep began and the dilation calls do not resolve -- the world stays at the game's factor");
         return;
     }
+    const float worldDilation = coop::world_speed_sync::TargetWorldDilation();
     const float found = SLP::GetGlobalTimeDilation();
-    // Inside a rest the world already runs at 1: a second call the game refused set nothing, and there is
-    // nothing to compare or undo.
-    if (g_resting && std::fabs(found - 1.f) <= 0.01f) return;
+    // Inside a rest the world already runs at worldDilation: a second call the game refused set nothing.
+    if (g_resting && std::fabs(found - worldDilation) <= 0.01f) return;
     if (std::fabs(found - kNativeSleepDilation) > 0.01f && !g_saidFactor) {
         g_saidFactor = true;
         UE_LOGW("sleep_rest: the game's sleep set a world dilation of %.3f, not the pinned %.1f -- a game update "
                 "changed the speed-up; the body and the effects are given the pinned factor all the same",
                 found, kNativeSleepDilation);
     }
-    if (!SLP::SetGlobalTimeDilation(1.f)) {
-        UE_LOGE("sleep_rest: the world's dilation could not be set back to 1 after the game's sleep");
+    if (!SLP::SetGlobalTimeDilation(worldDilation)) {
+        UE_LOGE("sleep_rest: the world's dilation could not be set back to %.2f after the game's sleep", worldDilation);
         return;
     }
     if (!g_resting) BeginRest();
@@ -220,9 +225,27 @@ void Install(coop::net::Session* session) {
 void Tick() {
     auto* s = g_session.load(std::memory_order_acquire);
     if (!s || !s->running()) return;
-    if (s->role() == coop::net::Role::Client) EnsureWatch();
-    if (!g_resting) return;
-    if (!ConnectedClient()) return EndRest("the session left");
+    // Register the watch on both host and client so net.sleep_all=1 works on host too (RAW-396).
+    EnsureWatch();
+    const bool isHost = s->role() == coop::net::Role::Host;
+    if (!g_resting) {
+        if (isHost && s->connected() && SLP::EnsureResolved() && SLP::IsSleeping() &&
+            !coop::sleep_sync::WorldSleepSpeedupAllowed()) {
+            const float worldDilation = coop::world_speed_sync::TargetWorldDilation();
+            SLP::SetGlobalTimeDilation(worldDilation);
+            BeginRest();
+        }
+        return;
+    }
+    if (!s->connected()) return EndRest("the session left");
+    if (isHost && coop::sleep_sync::WorldSleepSpeedupAllowed()) {
+        EndRest("everyone is asleep");
+        if (SLP::EnsureResolved() && SLP::IsSleeping()) {
+            SLP::SetGlobalTimeDilation(kNativeSleepDilation);
+            UE_LOGI("sleep_rest: everyone is asleep -- host world dilation -> %.0f", kNativeSleepDilation);
+        }
+        return;
+    }
     void* const gm = ue_wrap::world_singleton::Gamemode();
     if (!gm || gm != g_gm.Raw() || !g_gm.Alive()) return EndRest("the gamemode changed");
     void* const body = CurrentBody();
@@ -235,6 +258,8 @@ void Tick() {
     FX::ForEachWorldEffect(&DilateEffect, &factor);
     SettleNeeds();
 }
+
+bool IsResting() { return g_resting; }
 
 void OnDisconnect() {
     if (g_resting) EndRest("the session ended");

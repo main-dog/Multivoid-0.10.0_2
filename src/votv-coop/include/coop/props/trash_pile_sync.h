@@ -22,6 +22,7 @@
 namespace coop::net {
 class Session;
 struct TrashPileStatePayload;
+struct PileResyncRequestPayload;
 }  // namespace coop::net
 
 namespace coop::trash_pile_sync {
@@ -35,6 +36,7 @@ void Install(coop::net::Session* session);
 // (adopt 0), or takes both as sent for the host's connect snapshot (adopt 1), which also trues
 // up the per-peer BeginPlay re-rolls of piles with no save row. Defers if the instance has not
 // streamed in. Called from event_feed's reliable drain.
+void OnResync(coop::net::Session&, const coop::net::PileResyncRequestPayload&, int slot);
 void OnReliable(const coop::net::TrashPileStatePayload& payload, uint8_t senderPeerSlot);
 
 // This peer is about to run a verb that can destroy the pile under `key`. The death-watch below

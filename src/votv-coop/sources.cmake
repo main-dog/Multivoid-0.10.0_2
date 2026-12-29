@@ -156,6 +156,7 @@ set(VOTVCOOP_SOURCES
     src/coop/interactables/drone_sync.cpp
     src/coop/interactables/drone_cargo_sync.cpp
     src/coop/items/coingun_sync.cpp
+    src/coop/items/economy_intent.cpp
     src/coop/items/coingun_arbiter.cpp
     src/coop/items/coingun_collect.cpp
     src/coop/items/point_sack_intent.cpp
@@ -165,6 +166,7 @@ set(VOTVCOOP_SOURCES
     src/coop/world/spawn_authority.cpp
     src/coop/world/plant_gate.cpp
     src/coop/world/bed_event_gate.cpp
+    src/coop/world/world_speed_sync.cpp
     src/coop/world/explosion_sync.cpp
     src/coop/world/explosion_request.cpp
     src/coop/world/explosion_request_atv.cpp
@@ -184,6 +186,14 @@ set(VOTVCOOP_SOURCES
     src/coop/creatures/boar_sync.cpp
     src/coop/creatures/centipede_pups.cpp
     src/coop/props/fireext_thrust_sync.cpp
+    src/coop/props/bucket_sync.cpp
+    src/coop/props/prop_verb_sync.cpp
+    src/coop/world/building_sync.cpp
+    src/coop/items/link_sync.cpp
+    src/coop/world/content_sync.cpp
+    src/coop/world/bury_sync.cpp
+    src/coop/world/shot_sync.cpp
+    src/coop/props/rc_control_sync.cpp
     src/coop/world/trash_fling_sync.cpp
     src/coop/world/event_cue_sync.cpp
     src/coop/world/event_fire_policy.cpp
@@ -284,6 +294,7 @@ set(VOTVCOOP_SOURCES
     src/coop/world/basalt_pillar.cpp
     src/coop/world/solto_sync.cpp
     src/coop/world/event_world_sync.cpp
+    src/coop/world/event_prop.cpp
     src/coop/world/vent_crawler_sync.cpp
     src/coop/props/prop_food_sync.cpp
     src/coop/props/starter_suitcase.cpp
@@ -468,6 +479,10 @@ set(VOTVCOOP_SOURCES
     src/coop/gamefix/food_sleep_fix.cpp
     src/coop/gamefix/panel_color_fix.cpp
     src/coop/interactables/physmods_sync.cpp
+    src/ue_wrap/desk/radar_mods.cpp
+    src/coop/interactables/radar_mods_sync.cpp
+    src/coop/interactables/discbox_sync.cpp
+    src/coop/world/poster_sync.cpp
     src/coop/interactables/desk_panel_sync.cpp
     src/coop/interactables/oven_progress_sync.cpp
     src/coop/interactables/tv_link_sync.cpp
@@ -496,6 +511,15 @@ set(VOTVCOOP_SOURCES
     src/coop/interactables/coffee_intent.cpp
     src/coop/interactables/coffee_state.cpp
     src/coop/interactables/microwave_sync.cpp
+    src/coop/interactables/laptop_parts_sync.cpp
+    src/coop/interactables/desk_short_sync.cpp
+    src/coop/interactables/power_devices_sync.cpp
+    src/coop/interactables/kitchen_appliance_sync.cpp
+    src/coop/interactables/cover_sync.cpp
+    src/coop/props/child_break_sync.cpp
+    src/coop/interactables/camera_sync.cpp
+    src/coop/interactables/prop_switch_sync.cpp
+    src/coop/interactables/gasoline_sync.cpp
     src/coop/interactables/miner_sync.cpp
     src/coop/interactables/cremator_state.cpp
     src/coop/interactables/cremator_occupancy.cpp
@@ -514,6 +538,9 @@ set(VOTVCOOP_SOURCES
     src/coop/interactables/signal_catch_sync.cpp
     src/coop/player/sleep_rest.cpp
     src/coop/player/sleep_sync.cpp
+    src/coop/player/nightmare_roll.cpp
+    src/coop/player/chair_seat.cpp
+    src/coop/interactables/cargo_lift_sync.cpp
     src/coop/creatures/wisp_attack_sync.cpp
     src/coop/creatures/wisp_grab_hold.cpp
     src/coop/creatures/wisp_tear_mirror.cpp
@@ -782,6 +809,7 @@ set(VOTVCOOP_SOURCES
     src/l10n/l10n.cpp
     src/l10n/l10n_selftest.cpp
     src/coop/props/chip_scrap_sync.cpp
+    src/coop/props/tool_sync.cpp
     src/coop/creatures/kerfur_color_sync.cpp
     src/coop/world/area_travel_sync.cpp
 )

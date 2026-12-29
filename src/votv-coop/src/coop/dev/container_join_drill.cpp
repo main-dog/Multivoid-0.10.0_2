@@ -225,6 +225,46 @@ void HostTick(coop::net::Session& s) {
     if (judged) MaybeDone(s);
 }
 
+// An external native caller has no inventory screen or previous Blueprint
+// frame. A local write must not get past the shared-container put check.
+void TestDirectPut() {
+    namespace CI = ue_wrap::container_inventory;
+    namespace II = ue_wrap::inventory_item;
+    std::vector<uint32_t> ids;
+    CC::ForEachWorldContainer([](uint32_t eid, void* ctx) {
+        static_cast<std::vector<uint32_t>*>(ctx)->push_back(eid);
+    }, &ids);
+    II::Item source;
+    void* target = nullptr;
+    uint32_t id = 0;
+    for (auto eid : ids) {
+        void* actor = coop::element::LivePropActor(eid);
+        void* inv = actor ? CI::InventoryOf(actor) : nullptr;
+        std::vector<II::Item> rows;
+        if (!inv || !CI::ReadContents(inv, rows, 4096)) continue;
+        if (rows.size() != 1 || rows[0].amount != 2 || rows[0].posY != 50.f) continue;
+        if (!target) { target = inv; id = eid; continue; }
+        if (inv == target || II::IsEmpty(rows[0])) continue;
+        source = rows[0];
+        source.amount = 1;
+        source.posX = 350.f;
+        source.posY = 120.f;
+        break;
+    }
+    uint64_t before = 0, after = 0;
+    uint32_t n = 0, m = 0;
+    if (!target || II::IsEmpty(source) || !CC::ContentHashOf(id, before, n)) {
+        UE_LOGW("[DIRECT-PUT] FAIL no valid fixture");
+        return;
+    }
+    UE_LOGI("[DIRECT-PUT] trying eid=%u item=%ls", id, II::ClassLeaf(source).c_str());
+    const bool accepted = CI::AddItemAdvanced(target, source);
+    const bool ok = CC::ContentHashOf(id, after, m) && !accepted && n == m && before == after;
+    UE_LOGI("[DIRECT-PUT] %s eid=%u accepted=%d before=%u after=%u hash=%016llx/%016llx",
+            ok ? "PASS" : "FAIL", id, accepted, n, m, static_cast<unsigned long long>(before),
+            static_cast<unsigned long long>(after));
+}
+
 void ClientTick(coop::net::Session& s) {
     if (g_sent) return;
     const bool idle = coop::join_progress::CurrentPhase() == coop::join_progress::Phase::Idle;
@@ -243,6 +283,7 @@ void ClientTick(coop::net::Session& s) {
                                           BW::GivenUpOf(kContainerKind)) return;
     g_sent = true;
     if (BurstsEnabled()) {
+        if (coop::config::ReadEnv("VOTVCOOP_DIRECT_PUT_PROBE") == "1") TestDirectPut();
         UE_LOGI("[BURST] client settled parked=%zu held=%llu replayed=%llu dropped=%llu givenUp=%llu",
             coop::props::container_park::Size(), static_cast<unsigned long long>(BW::HeldOf(kContainerKind)),
             static_cast<unsigned long long>(BW::ReplayedOf(kContainerKind)),
@@ -292,7 +333,8 @@ void SnapshotStarted(int slot) {
         std::vector<II::Item> rows;
         if (!actor || !CI::ReadContents(CI::InventoryOf(actor), rows, 4096)) continue;
         for (const auto& r : rows)
-            if (!II::IsEmpty(r) && (II::IsEmpty(item) || r.actorData.size() < item.actorData.size()))
+            if (!II::IsEmpty(r) && II::ClassLeaf(r) != L"prop_C" && !CI::IsContainerItem(r) &&
+                (II::IsEmpty(item) || r.actorData.size() < item.actorData.size()))
                 item = r;
     }
     if (ids.size() < kBurstSize || II::IsEmpty(item)) {

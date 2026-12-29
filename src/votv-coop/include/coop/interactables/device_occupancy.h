@@ -83,6 +83,9 @@ void QueueConnectBroadcastForSlot(int peerSlot);
 // the releases so nobody stays locked out by a leaver).
 void OnDisconnectForSlot(int slot);
 
+// World/area travel: clear local and mirrored busy claims so stale old-world locks do not persist.
+void OnWorldChange();
+
 // Aggregate teardown: clear the table, the local claim, and any pending send.
 void OnDisconnect();
 

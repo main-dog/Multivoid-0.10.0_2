@@ -1,11 +1,13 @@
 // coop/creatures/hunt_target.cpp -- see coop/creatures/hunt_target.h.
 
 #include "coop/creatures/hunt_target.h"
+#include <string_view>
 
 #include "coop/config/config.h"
 #include "coop/config/config_registry.h"
 #include "coop/creatures/hunt_target_rule.h"
 #include "coop/creatures/served_player.h"
+#include "coop/creatures/npc_mirror_brain.h"
 #include "coop/element/mirror_managers.h"
 #include "coop/element/npc.h"
 #include "coop/net/session.h"
@@ -55,7 +57,7 @@ constexpr Row kRows[] = {
     // gettarget (the move-to goal when no specificTarget is set), playerSwing (the distance test of its reputation hit), receivetick
     // and throw (the ballistic throw at the player), playerSpd (GetPlayerCharacter), GetPlayerCameraManager(0) as a trace origin
     // (K2_GetActorLocation only). Its Blueprint tests no range to follow.
-    {L"npc_arirFollower_C", kPawn | kChar | kCam, 0.f, "ariral follower"},
+    {L"npc_arirFollower_C", kPawn | kChar | kMain | kCam, 0.f, "ariral follower"},
     // Not a row, the gun stealer (npc_arirGunStealer_C): its only player read is the move-to goal when no gun is left to steal
     // (receivebeginplay and the move callbacks), and it goes for the gun while one stands, so in play that read comes once, at its begin
     // play, before any pass can serve it (the drill's stealer arm: it slapped the host at once, with no read answered, then fled and
@@ -71,6 +73,7 @@ struct Hunter {
     uint8_t row;
     uint8_t target;
     uint32_t stamp;
+    bool restoreOwner = false;
 };
 std::vector<Hunter> g_hunters;
 uint32_t            g_stamp = 0;
@@ -203,6 +206,10 @@ void Tick(coop::net::Session& session) {
             h = &g_hunters.back();
         }
         h->stamp = g_stamp;
+        // BeginPlay uses GetPlayerPawn both for hunting and for SetOwner.
+        // OnlyOwnerSee must keep the local viewer even when a guest is hunted.
+        if (h->restoreOwner && PL::Registry::Get().Local())
+            h->restoreOwner = !coop::npc_mirror_brain::SetOwnerToLocalPlayer(actor);
         if (!SP::SeamsReady(kRows[row].seams)) continue;  // the seams install in the pump's first ticks
         ue_wrap::FVector at{};
         if (!E::TryGetActorLocation(actor, at)) continue;
@@ -227,6 +234,41 @@ void Tick(coop::net::Session& session) {
         g_hunters[i] = g_hunters.back();
         g_hunters.pop_back();
     }
+}
+
+void OnHostNpcEnrolled(void* actor) {
+    if (!actor || !R::IsLive(actor)) return;
+    const int row = RowOf(actor);
+    if (row < 0) return;
+    const int32_t index = R::InternalIndexOf(actor);
+    Hunter* h = Find(actor);
+    if (h && h->index != index) {
+        Release(*h);
+        *h = g_hunters.back();
+        g_hunters.pop_back();
+        h = nullptr;
+    }
+    if (!h) {
+        g_hunters.push_back(Hunter{actor, index, static_cast<uint8_t>(row), kNoTarget, g_stamp});
+        h = &g_hunters.back();
+    }
+    if (!SP::SeamsReady(kRows[row].seams)) return;
+    ue_wrap::FVector at{};
+    if (!E::TryGetActorLocation(actor, at)) return;
+    PlayerView views[PL::kMaxPeers];
+    const size_t n = ViewPlayers(at, views);
+    bool anyClient = false;
+    for (size_t i = 0; i < n; ++i)
+        if (views[i].slot != kHostSlot && views[i].alive && views[i].distanceCm >= 0.f) anyClient = true;
+    if (!anyClient && h->target == kNoTarget) return;
+    const uint8_t slot = Decide(h->target, views, n, Rule{kRows[row].rangeCm, SkipHost()});
+    float distCm = -1.f;
+    for (size_t i = 0; i < n; ++i)
+        if (views[i].slot == slot) distCm = views[i].distanceCm;
+    if (slot != h->target) Apply(*h, slot, distCm);
+    if (h->target != kHostSlot && h->target != kNoTarget &&
+        std::wstring_view(kRows[row].className) == L"npc_krampus_C")
+        h->restoreOwner = true;
 }
 
 uint8_t TargetOf(void* creature) {

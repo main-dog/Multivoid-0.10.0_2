@@ -139,6 +139,21 @@ void TickPropClaims() {
     if (g_worldGen == ue_wrap::world_identity::Generation())
         for (const WorldHook& w : g_world)
             if (R::IsLiveByIndex(w.actor, w.idx)) CollectTied(w.actor, 0);
+    // B17.2 (RAW-557): second transitive hop over known hooks so props chained indirectly through
+    // another hook-linked prop are also claimed into the host drive stream.
+    const size_t firstHopCount = g_next.size();
+    for (size_t i = 0; i < firstHopCount; ++i) {
+        void* hopActor = g_next[i].Raw();
+        if (g_worldGen == ue_wrap::world_identity::Generation()) {
+            for (const WorldHook& w : g_world) {
+                if (!R::IsLiveByIndex(w.actor, w.idx)) continue;
+                void* a = nullptr; void* b = nullptr;
+                if (H::AttachedActors(w.actor, a, b) && (a == hopActor || b == hopActor)) {
+                    CollectTied(w.actor, g_nextHolders[i]);
+                }
+            }
+        }
+    }
     // Every tied prop is claimed every pass: the claim is idempotent, and the channel ends a claim
     // on its own when a hand takes the prop, so a tie that outlives the hand is re-claimed here
     // the pass after the hand lets go.

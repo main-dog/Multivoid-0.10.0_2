@@ -179,6 +179,9 @@ bool ActorReachSphere(void* actor, FVector& outCenter, float& outRadiusUU);
 bool ProjectWorldToScreen(void* playerController, const FVector& world,
                           FVector2D& outScreen, bool viewportRelative = false);
 
+// APlayerController::GetViewportSize: read the viewport pixel dimensions (SizeX, SizeY).
+bool GetViewportSize(void* playerController, int32_t& outW, int32_t& outH);
+
 // Direct write of a UObject* slot at `byteOffset` inside `target`. Game thread.
 void WriteObjectField(void* target, size_t byteOffset, void* value);
 

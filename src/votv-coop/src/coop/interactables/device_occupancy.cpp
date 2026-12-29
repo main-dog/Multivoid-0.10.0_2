@@ -9,8 +9,10 @@
 #include "coop/net/session.h"
 #include "coop/net/wire_key_util.h"
 #include "coop/player/players_registry.h"
+#include "coop/player/remote_player.h"
 #include "coop/props/prop_sound.h"
 #include "coop/session/net_pump.h"  // TickSerial: the aim memo's freshness clock
+#include "ue_wrap/engine/world_identity.h"
 
 #include "ue_wrap/desk/device_screen.h"
 #include "ue_wrap/devices/atv.h"          // EnsureResolved / IsAtv
@@ -129,8 +131,66 @@ void ClaimEnded(const std::wstring& key) {
 const wchar_t* const kDeskClaim = L"desk";
 bool g_deskFsmHold = false;
 std::chrono::steady_clock::time_point g_nextFsmHoldPoll{};
+std::chrono::steady_clock::time_point g_nextStaleAudit{};
+uint32_t g_lastWorldGen = 0;
 
 void SendClaim(coop::net::Session* s, const std::wstring& key, uint8_t slot, bool busy);  // fwd
+
+// HOST (~1 Hz): release any busy claim whose holder is disconnected, dead, or ragdolled
+// (RAW-684 [S1] / RAW-351 / RAW-520), so a downed or dropped peer never strands a terminal.
+void AuditStaleClaims(coop::net::Session* s) {
+    if (s->role() != coop::net::Role::Host || !s->connected()) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (now < g_nextStaleAudit) return;
+    g_nextStaleAudit = now + std::chrono::seconds(1);
+
+    auto& reg = coop::players::Registry::Get();
+    const uint8_t mySlot = reg.LocalPeerId();
+    std::vector<std::pair<std::wstring, uint8_t>> dropped;
+    {
+        std::lock_guard<std::mutex> lk(g_mutex);
+        for (auto it = g_busy.begin(); it != g_busy.end();) {
+            const uint8_t slot = it->second;
+            bool stale = false;
+            if (slot == 0 || slot == mySlot) {
+                void* local = reg.Local();
+                bool rag = false, dead = false;
+                if (!local || (ue_wrap::engine::ReadMainPlayerRagdollState(local, rag, dead) &&
+                               (rag || dead))) {
+                    stale = true;
+                }
+            } else if (slot >= coop::net::kMaxPeers || !s->IsSlotConnected(slot)) {
+                stale = true;
+            } else {
+                const auto life = reg.LifeOf(slot);
+                if (life == coop::players::PuppetLife::Dead) {
+                    stale = true;
+                } else {
+                    auto* p = reg.Puppet(slot);
+                    void* puppet = (p && p->valid()) ? p->actor() : nullptr;
+                    bool rag = false, dead = false;
+                    if (puppet && ue_wrap::engine::ReadMainPlayerRagdollState(puppet, rag, dead) &&
+                        (rag || dead)) {
+                        stale = true;
+                    }
+                }
+            }
+            if (stale) {
+                dropped.emplace_back(it->first, slot);
+                if (it->first == kDeskClaim) g_deskFsmHold = false;
+                it = g_busy.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (const auto& d : dropped) {
+        if (d.first == kDeskClaim) coop::desk_input_sync::ClearPingHoldForSlot(d.second);
+        SendClaim(s, d.first, d.second, false);
+        UE_LOGI("device_occupancy: HOST stale-claim released '%ls' (slot %u)",
+                d.first.c_str(), static_cast<unsigned>(d.second));
+    }
+}
 
 void ReconcileDeskFsmHold(coop::net::Session* s) {
     if (s->role() != coop::net::Role::Host || !s->connected()) return;
@@ -334,8 +394,13 @@ void Install(coop::net::Session* session) {
 void Tick() {
     auto* s = g_session.load(std::memory_order_acquire);
     if (!s || !s->running()) return;
-    // The desk FSM-hold reconciler runs regardless of the widget layer (a remote ping needs no
-    // local screen resolved).
+    const uint32_t wgen = ue_wrap::world_identity::Generation();
+    if (g_lastWorldGen != 0 && wgen != g_lastWorldGen) {
+        OnWorldChange();
+    }
+    g_lastWorldGen = wgen;
+    // The desk FSM-hold reconciler and stale-claim auditor run regardless of the widget layer.
+    AuditStaleClaims(s);
     ReconcileDeskFsmHold(s);
     if (!DS::EnsureResolved()) return;
     void* local = coop::players::Registry::Get().Local();
@@ -363,6 +428,9 @@ void Tick() {
     // Ragdoll/faint/death: release any held device claim immediately and block new claims while down (#61).
     bool isRagdoll = false, dead = false;
     if (ue_wrap::engine::ReadMainPlayerRagdollState(local, isRagdoll, dead) && (isRagdoll || dead)) {
+        const uint8_t mySlot = LocalSlot();
+        // Suppress ping FSM-hold re-assertion for this player while knocked down (RAW-351/520).
+        coop::desk_input_sync::ClearPingHoldForSlot(mySlot);
         if (!g_localKey.empty()) {
             UE_LOGI("device_occupancy: local %s while holding '%ls' -- releasing",
                     dead ? "died" : "ragdolled", g_localKey.c_str());
@@ -370,8 +438,9 @@ void Tick() {
             if (s->role() == coop::net::Role::Host) {
                 std::lock_guard<std::mutex> lk(g_mutex);
                 g_busy.erase(g_localKey);
+                if (g_localKey == kDeskClaim) g_deskFsmHold = false;
             }
-            if (s->connected()) SendClaim(s, g_localKey, LocalSlot(), false);
+            if (s->connected()) SendClaim(s, g_localKey, mySlot, false);
             ClaimEnded(g_localKey);
             g_localKey.clear();
         }
@@ -620,6 +689,33 @@ void OnDisconnectForSlot(int slot) {
     if (s && s->role() == coop::net::Role::Host && s->connected()) {
         for (auto& key : dropped) SendClaim(s, key, static_cast<uint8_t>(slot), false);
     }
+}
+
+void OnWorldChange() {
+    auto* s = g_session.load(std::memory_order_acquire);
+    const bool isHost = s && s->role() == coop::net::Role::Host;
+    std::vector<std::pair<std::wstring, uint8_t>> dropped;
+    {
+        std::lock_guard<std::mutex> lk(g_mutex);
+        if (isHost) {
+            for (const auto& kv : g_busy) dropped.emplace_back(kv.first, kv.second);
+        }
+        g_busy.clear();
+    }
+    if (!g_localKey.empty()) {
+        if (!isHost && s && s->connected()) SendClaim(s, g_localKey, LocalSlot(), false);
+        ClaimEnded(g_localKey);
+    }
+    if (isHost && s && s->connected()) {
+        for (const auto& d : dropped) SendClaim(s, d.first, d.second, false);
+    }
+    g_localKey.clear();
+    g_localWidget = nullptr;
+    g_pendingSend = false;
+    g_holdPending = false;
+    g_deskFsmHold = false;
+    g_nextStaleAudit = {};
+    UE_LOGI("device_occupancy: world changed -- cleared %zu stale claim(s)", dropped.size());
 }
 
 void OnDisconnect() {

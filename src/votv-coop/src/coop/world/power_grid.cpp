@@ -86,6 +86,7 @@ uint64_t NowMs() {
 PowerGridPayload g_lastSent{};
 bool g_haveSent = false;
 coop::roster_ledger::PerSlotState<uint16_t> g_ack;
+coop::roster_ledger::PerSlotState<uint32_t> g_lastUpgradeHoldSeq;
 bool g_ackDirty = false;
 struct Waiting { PowerGridPayload p; uint64_t arrivedMs; };
 std::deque<Waiting> g_waiting[coop::net::kMaxPeers];
@@ -256,6 +257,17 @@ Take HostTakeOp(coop::net::Session* s, const Waiting& wt, uint8_t sender) {
     bool spent = false;
     if (read && p.op == coop::net::kPowerGridOpUpgrade) {
         spent = coop::power_upgrade::TakeSpend(sender, p.index) || UnpairedInstalls();
+        if (!spent && !coop::hand_item::HandStateOwed(sender)) {
+            const uint32_t hseq = coop::hand_item::MainHoldSeq(sender);
+            if (hseq != 0 && hseq != g_lastUpgradeHoldSeq[sender] &&
+                (coop::hand_item::HeldClassIs(sender, L"prop_transformerUpgrade_C") ||
+                 coop::hand_item::LastHeldClassIs(sender, L"prop_transformerUpgrade_C"))) {
+                g_lastUpgradeHoldSeq[sender] = hseq;
+                spent = true;
+                UE_LOGI("power_grid: slot %u spent hand-held upgrade (seq %u) at generator %u",
+                        sender, hseq, p.index);
+            }
+        }
         if (!spent && !waited) return Take::Wait;
     }
     std::wstring item;
@@ -619,6 +631,18 @@ sg::Verdict OnHitPre(const sg::Call& call) {
     return sg::Verdict::Cancel;
 }
 
+sg::Verdict OnGenUsedOnPre(const sg::Call& call) {
+    auto* s = Connected();
+    if (!IsClient(s) || call.fromOurCode || !call.object || !call.locals) return sg::Verdict::Run;
+    const int32_t holdOff = R::FindParamOffset(call.function, L"holdObject");
+    if (holdOff < 0) return sg::Verdict::Run;
+    void* holdObject = *reinterpret_cast<void* const*>(call.locals + holdOff);
+    if (holdObject && GEN::IsUpgrade(holdObject) && coop::hand_item::IsLocalHandViewActor(holdObject)) {
+        coop::hand_item::FlushLocalHandNow(*s, holdObject);
+    }
+    return sg::Verdict::Run;
+}
+
 UE_FACT_FN(kRowBreak, "power_grid", L"generator_C", L"break", Declared);
 UE_FACT_FN(kRowDamage, "power_grid", L"generator_C", L"damage", Declared);
 UE_FACT_FN(kRowFullFix, "power_grid", L"generator_C", L"fullFix", Declared);
@@ -626,6 +650,7 @@ UE_FACT_FN(kRowUpdUpgrades, "power_grid", L"generator_C", L"updUpgrades", Declar
 UE_FACT_FN(kRowUpd, "power_grid", L"generator_C", L"upd", Declared);
 UE_FACT_FN(kRowActionOptionIndex, "power_grid", L"generator_C", L"actionOptionIndex", Declared);
 UE_FACT_FN(kRowAddDamage, "power_grid", L"generator_C", L"addDamage", Declared);
+UE_FACT_FN(kRowPlayerUsedOn, "power_grid", L"generator_C", L"playerUsedOn", Declared);
 
 struct WatchDef {
     const ue_wrap::facts::Function* row;
@@ -641,6 +666,7 @@ constexpr WatchDef kWatches[] = {
     { &kRowUpd,               0x50475544 /*'PGUD'*/, &OnUpdPre,         &OnGenHostPost },
     { &kRowActionOptionIndex, 0x5047414F /*'PGAO'*/, &OnActivatePre,    &OnActivatePost },
     { &kRowAddDamage,         0x50474144 /*'PGAD'*/, &OnHitPre,         nullptr },
+    { &kRowPlayerUsedOn,      0x50475055 /*'PGPU'*/, &OnGenUsedOnPre,   nullptr },
 };
 constexpr int kWatchCount = static_cast<int>(sizeof(kWatches) / sizeof(kWatches[0]));
 bool g_registered = false;
@@ -718,6 +744,7 @@ void OnPeerLeft(uint8_t slot) {
     g_waiting[slot].clear();
     g_rate[slot].Reset();
     g_inputRate[slot].Reset();
+    g_lastUpgradeHoldSeq[slot] = 0;
     g_owed = static_cast<uint8_t>(g_owed & ~(1u << slot));
 }
 
@@ -763,6 +790,7 @@ void OnDisconnect() {
         g_waiting[slot].clear();
         g_rate[slot].Reset();
         g_inputRate[slot].Reset();
+        g_lastUpgradeHoldSeq[slot] = 0;
     }
     for (auto& ref : g_verbFn) ref.Reset();
     g_owed = 0;

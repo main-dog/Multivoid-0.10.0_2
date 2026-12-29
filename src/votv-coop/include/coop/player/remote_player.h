@@ -108,7 +108,12 @@ public:
     // head and the body, but its position is the seat's, so what the stream says of speed (the vehicle's) is not shown as
     // legs running in place, a footstep or a fall. Game thread only.
     void SetSeated(bool seated) { if (seated_ != seated) { seated_ = seated; dirty_ = true; } }
-    bool IsSeated() const { return seated_; }
+    // Separate latch for chair/swing seats (coop/player/chair_seat) so ATV and chairs never fight.
+    void SetChairSeated(bool seated) { if (chairSeated_ != seated) { chairSeated_ = seated; dirty_ = true; } }
+    bool IsSeated() const { return seated_ || chairSeated_; }
+    bool IsChairSeated() const { return chairSeated_; }
+    bool IsCrouched() const { return (curStateBits_ & coop::net::kStateBitCrouched) != 0; }
+    bool IsDead() const { return (curStateBits_ & coop::net::kStateBitDead) != 0; }
 
     // The raw engine puppet actor, nullptr before Spawn. Game thread only.
     void* GetActor() const { return actor_; }
@@ -272,8 +277,9 @@ private:
     // AdvanceInterp applies its dAlpha to the errors above; SetTargetPose opens it and closes it on
     // a snap.
     coop::LerpWindow window_;
-    bool             seated_ = false;   // on a vehicle seat: no locomotion shown (SetSeated)
-    bool             hasPose_ = false;  // first packet snaps; spawn placeholder is fake
+    bool             seated_ = false;      // on a vehicle seat: no locomotion shown (SetSeated)
+    bool             chairSeated_ = false; // on a chair/swing seat (SetChairSeated)
+    bool             hasPose_ = false;     // first packet snaps; spawn placeholder is fake
     bool             dirty_ = true;     // true while there's an unapplied change to push to the engine
 };
 

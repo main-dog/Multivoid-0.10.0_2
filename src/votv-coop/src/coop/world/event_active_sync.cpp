@@ -20,6 +20,7 @@
 #include "coop/net/session.h"
 #include "coop/world/event_fire_sync.h"
 
+#include "ue_wrap/core/cached_obj_ref.h"
 #include "ue_wrap/core/game_thread.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/object_index.h"
@@ -58,7 +59,7 @@ int32_t g_offContext = -1;         // __WorldContext, the sender
 
 // When each event the watch saw begin began, for the snapshot's elapsed time and the END line.
 struct Began {
-    int32_t objIdx;         // the sender's slot (recycled-slot-safe liveness)
+    ue_wrap::CachedObjRef sender;
     std::string className;  // ClassOf(sender), narrowed: the event's implementation class
     long long ms;           // steady-clock ms at its setEvent(true)
 };
@@ -122,6 +123,7 @@ const LaneOwned kLaneOwnedClasses[] = {
     { "newsky_C", "sky_sync (the black-hole sky) and event_world_sync (its two sounds)" },
     { "arirShipAppear_C", "event_world_sync (the Day-13 ship tower)" },
     { "analogDScreenTest_C", "event_world_sync (the red phone's ring)" },
+    { "fridgeGlow_C", "event_world_sync (ongoing fridge knock)" },
     { "event_fleshRain_C", "event_world_sync (the meat rain)" },
 };
 const char* LaneFor(const std::string& className) {
@@ -180,6 +182,28 @@ void ForgetOtherWorlds() {
     g_beganGen = gen;
 }
 
+// Reconcile stuck activeEvents / activeEvents_senders (RAW-683 [S1]): if an event sender is
+// destroyed or cancelled without calling lib_C::setEvent(false, ...), activeEvents stays > 0
+// forever and blocks saving/sleeping. Prune dead/null entries and clamp the refcount to the
+// live deduplicated sender count on both host and client every ~2 s.
+std::chrono::steady_clock::time_point g_nextReconcile{};
+void ReconcileActiveEvents() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < g_nextReconcile) return;
+    g_nextReconcile = now + std::chrono::seconds(2);
+    ForgetOtherWorlds();
+    for (auto it = g_began.begin(); it != g_began.end();) {
+        if (!it->second.sender.Alive()) it = g_began.erase(it);
+        else ++it;
+    }
+    if (!AE::EnsureResolved()) return;
+    int32_t pruned = 0, clamped = 0;
+    if (AE::PruneDeadSenders(pruned, clamped) && (pruned > 0 || clamped != 0)) {
+        UE_LOGW("event_active: reconciled stuck activeEvents (pruned=%d dead sender(s), "
+                "clamped refcount delta=%d)", pruned, clamped);
+    }
+}
+
 // HOST: an event began or ended, after the game's own bookkeeping ran, so the refcount the lines
 // print is the one it left.
 void OnSetEventPost(const sg::Call& call) {
@@ -191,12 +215,20 @@ void OnSetEventPost(const sg::Call& call) {
     const bool active = call.locals[g_offActive] != 0;
     ForgetOtherWorlds();
     const long long now = NowMs();
+    auto it = g_began.find(sender);
+    if (it != g_began.end() && !it->second.sender.Is(sender)) {
+        g_began.erase(it);
+        it = g_began.end();
+    }
     if (active) {
-        const auto [it, fresh] = g_began.emplace(sender, Began{R::InternalIndexOf(sender), Narrow(R::ClassNameOf(sender)), now});
-        if (fresh) UE_LOGI("event_active: BEGIN class=%s n=%d", it->second.className.c_str(), ReadRefcount());
+        if (it != g_began.end()) return;
+        auto& begin = g_began[sender];
+        begin.sender.Set(sender);
+        begin.className = Narrow(R::ClassNameOf(sender));
+        begin.ms = now;
+        UE_LOGI("event_active: BEGIN class=%s n=%d", begin.className.c_str(), ReadRefcount());
         return;
     }
-    const auto it = g_began.find(sender);
     if (it == g_began.end()) {
         UE_LOGI("event_active: END class=%s n=%d (began before this host watched)",
                 Narrow(R::ClassNameOf(sender)).c_str(), ReadRefcount());
@@ -262,7 +294,7 @@ void SendJoinSnapshotForSlot(int slot) {
             continue;
         }
         const auto b = g_began.find(obj);
-        const bool known = b != g_began.end() && R::IsLiveByIndex(obj, b->second.objIdx);
+        const bool known = b != g_began.end() && b->second.sender.Is(obj);
         const long long elapsed = known ? (now - b->second.ms) / 1000 : 0;
         coop::net::EventSnapshotPayload p{};  // zero-init -> both name[]s pre-NUL-bound
         std::strncpy(p.className, className.c_str(), sizeof(p.className) - 1);
@@ -304,7 +336,12 @@ void OnReliable(const coop::net::EventSnapshotPayload& payload) {
     coop::event_fire_sync::ReplayInFlightRow(row);
 }
 
+void Tick() {
+    ReconcileActiveEvents();
+}
+
 void OnDisconnect() {
+    g_nextReconcile = {};
     g_began.clear();
     g_beganGen = 0;
     g_session.store(nullptr, std::memory_order_release);

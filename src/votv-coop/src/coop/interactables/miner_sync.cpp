@@ -19,6 +19,7 @@
 #include "ue_wrap/actors/inventory.h"
 #include "ue_wrap/actors/prop.h"
 #include "ue_wrap/core/cached_obj_ref.h"
+#include "ue_wrap/core/call.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/script_gate.h"
@@ -53,21 +54,23 @@ UE_FACT_FN(kRowMinerUsedOn, "miner_sync", L"prop_miner_C", L"playerUsedOn", Decl
 UE_FACT_FN(kRowMinerAction, "miner_sync", L"prop_miner_C", L"actionOptionIndex", Declared);
 UE_FACT_FN(kRowMinerTick,   "miner_sync", L"prop_miner_C", L"ReceiveTick", Declared);
 UE_FACT_FN(kRowMinerCalc,   "miner_sync", L"prop_miner_C", L"calc", Declared);
-UE_FACT_FN(kRowMinerBroken, "miner_sync", L"prop_miner_C", L"broken", Declared);
-UE_FACT_FN(kRowMinerFire,   "miner_sync", L"prop_miner_C", L"firedamage", Declared);
+UE_FACT_FN(kRowMinerBroken,     "miner_sync", L"prop_miner_C", L"broken", Declared);
+UE_FACT_FN(kRowMinerFire,       "miner_sync", L"prop_miner_C", L"firedamage", Declared);
+UE_FACT_FN(kRowMinerExtinguish, "miner_sync", L"prop_miner_C", L"extinguishfire", Declared);
 
-constexpr int kTagMinerUsedOn = 0x4D4E554F;  // 'MNUO'
-constexpr int kTagMinerAction = 0x4D4E4143;  // 'MNAC'
-constexpr int kTagMinerTick   = 0x4D4E544B;  // 'MNTK'
-constexpr int kTagMinerCalc   = 0x4D4E434C;  // 'MNCL'
-constexpr int kTagMinerBroken = 0x4D4E424B;  // 'MNBK'
-constexpr int kTagMinerFire   = 0x4D4E4652;  // 'MNFR'
+constexpr int kTagMinerUsedOn     = 0x4D4E554F;  // 'MNUO'
+constexpr int kTagMinerAction     = 0x4D4E4143;  // 'MNAC'
+constexpr int kTagMinerTick       = 0x4D4E544B;  // 'MNTK'
+constexpr int kTagMinerCalc       = 0x4D4E434C;  // 'MNCL'
+constexpr int kTagMinerBroken     = 0x4D4E424B;  // 'MNBK'
+constexpr int kTagMinerFire       = 0x4D4E4652;  // 'MNFR'
+constexpr int kTagMinerExtinguish = 0x4D4E4558;  // 'MNEX'
 
 constexpr float    kReachUU            = 400.0f;
 constexpr float    kRefundBesideCm     = 70.0f;
 constexpr float    kRefundUpCm         = 20.0f;
 constexpr float    kRefundMinerUpCm    = 80.0f;
-constexpr size_t   kMaxPending         = 8;
+constexpr size_t   kMaxPending         = 16;
 constexpr uint64_t kHostPollMs         = 100;
 constexpr uint64_t kHostHeatResyncMs   = 1000;
 constexpr coop::net::IntentBudget kBudget{6.0f, 6.0f};
@@ -245,6 +248,26 @@ sg::Verdict OnActionPre(const sg::Call& call) {
     return sg::Verdict::Cancel;
 }
 
+sg::Verdict OnExtinguishPre(const sg::Call& call) {
+    auto* s = g_session.load(std::memory_order_acquire);
+    if (!s || !s->running() || s->role() != coop::net::Role::Client || call.fromOurCode || !call.object)
+        return sg::Verdict::Run;
+    const std::wstring key = ue_wrap::prop::GetKeyString(call.object);
+    if (key.empty() || key == L"None" || key.size() > sizeof(coop::net::WireKey::data)) {
+        UE_LOGW("[MINER] client extinguish on unkeyed miner %p -- cancelled", call.object);
+        return sg::Verdict::Cancel;
+    }
+    coop::net::MinerActionIntentPayload p{};
+    coop::net::WireKeyFromString(key, p.key);
+    p.op = op::kExtinguish;
+    if (!s->SendReliable(coop::net::ReliableKind::MinerActionIntent, &p, sizeof(p))) {
+        UE_LOGW("[MINER] failed to send extinguish intent for key='%ls'", key.c_str());
+    } else {
+        UE_LOGI("[MINER] CLIENT SENT extinguish key='%ls'", key.c_str());
+    }
+    return sg::Verdict::Cancel;
+}
+
 sg::Verdict OnPlayerUsedOnPre(const sg::Call& call) {
     auto* s = g_session.load(std::memory_order_acquire);
     if (!s || !s->running() || s->role() != coop::net::Role::Client || call.fromOurCode || !call.object)
@@ -285,6 +308,7 @@ sg::Verdict OnPlayerUsedOnPre(const sg::Call& call) {
     coop::net::MinerActionIntentPayload p{};
     coop::net::WireKeyFromString(key, p.key);
     p.op = upgradeOp;
+    coop::hand_item::FlushLocalHandNow(*s, held);
     if (!s->SendReliable(coop::net::ReliableKind::MinerActionIntent, &p, sizeof(p))) {
         UE_LOGW("[MINER] failed to send upgrade '%ls' for key='%ls' -- item kept", heldItem.c_str(), key.c_str());
         return sg::Verdict::Cancel;
@@ -303,6 +327,23 @@ bool ExecuteIntent(coop::net::Session& s, const coop::net::MinerActionIntentPayl
     const bool isUpgrade = (p.op >= op::kUpgradeSlot && p.op <= op::kUpgradeFan);
 
     if (coop::players::Registry::Get().LifeOf(slot) != coop::players::PuppetLife::Alive) {
+        if (isUpgrade) {
+            const wchar_t* itemName = OpToItemName(p.op);
+            const uint32_t holdSeq = coop::hand_item::MainHoldSeq(slot);
+            const std::wstring curItem = coop::hand_item::HeldItem(slot);
+            const std::wstring lastItem = coop::hand_item::LastHeldItem(slot);
+            const bool alreadyConsumed = (holdSeq != 0 && g_slots[slot].lastConsumedHoldSeq == holdSeq);
+            const bool matches = itemName &&
+                ((_wcsicmp(curItem.c_str(), itemName) == 0) ||
+                 (!coop::hand_item::HoldsItem(slot) && _wcsicmp(lastItem.c_str(), itemName) == 0 && holdSeq != 0));
+            if (matches && !alreadyConsumed && miner && Miner::IsMiner(miner)) {
+                if (holdSeq != 0) g_slots[slot].lastConsumedHoldSeq = holdSeq;
+                UE_LOGW("[MINER] DENY slot=%u op=%u key='%ls' -- sender died in flight; refunding '%ls'",
+                        slot, p.op, key.c_str(), itemName);
+                RefundUpgrade(slot, itemName, miner);
+                return true;
+            }
+        }
         UE_LOGI("[MINER] DENY slot=%u op=%u key='%ls' -- sender not alive", slot, p.op, key.c_str());
         return true;
     }
@@ -394,6 +435,31 @@ bool ExecuteIntent(coop::net::Session& s, const coop::net::MinerActionIntentPayl
         return true;
     }
 
+    // Extinguish fire (prop_miner_C::extinguishfire)
+    if (p.op == op::kExtinguish) {
+        if (!miner || !Miner::IsMiner(miner)) {
+            UE_LOGI("[MINER] DENY slot=%u extinguish key='%ls' -- miner not found", slot, key.c_str());
+            return true;
+        }
+        const coop::element::IntentSubject subject =
+            coop::element::IntentTarget::ForClientIntent(s, slot, kReachUU).Authorize(miner);
+        if (subject.outcome == coop::element::IntentOutcome::NoBody) return false;
+        if (!subject) {
+            UE_LOGI("[MINER] DENY slot=%u extinguish key='%ls' -- out of reach (%s)", slot, key.c_str(),
+                    coop::element::OutcomeName(subject.outcome));
+            return true;
+        }
+        void* fn = R::FindDispatchFunctionCached(R::ClassOf(miner), L"extinguishfire");
+        bool ok = false;
+        if (fn) {
+            ue_wrap::ParamFrame f(fn);
+            ok = f.valid() && ue_wrap::Call(miner, f);
+        }
+        UE_LOGI("[MINER] HOST ran extinguish slot=%u key='%ls' ok=%d", slot, key.c_str(), ok ? 1 : 0);
+        BroadcastSingleNow(s, miner, key);
+        return true;
+    }
+
     return true;
 }
 
@@ -475,8 +541,9 @@ void Install(coop::net::Session* session) {
         const bool c = sg::WatchName(kRowMinerTick,   kTagMinerTick,   &OnClientSuppressPre, nullptr);
         const bool d = sg::WatchName(kRowMinerCalc,   kTagMinerCalc,   &OnClientSuppressPre, nullptr);
         const bool e = sg::WatchName(kRowMinerBroken, kTagMinerBroken, &OnClientSuppressPre, nullptr);
-        const bool f = sg::WatchName(kRowMinerFire,   kTagMinerFire,   &OnClientSuppressPre, nullptr);
-        g_watched = a && b && c && d && e && f;
+        const bool f = sg::WatchName(kRowMinerFire,       kTagMinerFire,       &OnClientSuppressPre, nullptr);
+        const bool g = sg::WatchName(kRowMinerExtinguish, kTagMinerExtinguish, &OnExtinguishPre,     nullptr);
+        g_watched = a && b && c && d && e && f && g;
     }
 }
 
@@ -484,15 +551,16 @@ void Tick(coop::net::Session& session) {
     sg::ResolvePendingNames();
     if (!g_settled && g_watched) {
         const bool allLive =
-            sg::NameWatchLive(kRowMinerUsedOn, kTagMinerUsedOn) &&
-            sg::NameWatchLive(kRowMinerAction, kTagMinerAction) &&
-            sg::NameWatchLive(kRowMinerTick,   kTagMinerTick) &&
-            sg::NameWatchLive(kRowMinerCalc,   kTagMinerCalc) &&
-            sg::NameWatchLive(kRowMinerBroken, kTagMinerBroken) &&
-            sg::NameWatchLive(kRowMinerFire,   kTagMinerFire);
+            sg::NameWatchLive(kRowMinerUsedOn,     kTagMinerUsedOn) &&
+            sg::NameWatchLive(kRowMinerAction,     kTagMinerAction) &&
+            sg::NameWatchLive(kRowMinerTick,       kTagMinerTick) &&
+            sg::NameWatchLive(kRowMinerCalc,       kTagMinerCalc) &&
+            sg::NameWatchLive(kRowMinerBroken,     kTagMinerBroken) &&
+            sg::NameWatchLive(kRowMinerFire,       kTagMinerFire) &&
+            sg::NameWatchLive(kRowMinerExtinguish, kTagMinerExtinguish);
         if (allLive) {
             g_settled = true;
-            UE_LOGI("[MINER] gates live: playerUsedOn, actionOptionIndex, ReceiveTick, calc, broken, firedamage");
+            UE_LOGI("[MINER] gates live: playerUsedOn, actionOptionIndex, ReceiveTick, calc, broken, firedamage, extinguishfire");
         } else if (sg::PendingNameCount() == 0) {
             g_settled = true;
             UE_LOGW("[MINER] one or more prop_miner_C gates did not go live");
@@ -517,6 +585,25 @@ void OnActionIntent(coop::net::Session& session, const coop::net::MinerActionInt
     if (senderSlot < 1 || senderSlot >= coop::net::kMaxPeers) return;
     auto copy = payload;
     if (!g_slots[senderSlot].queue.Push(std::move(copy), kMaxPending)) {
+        const bool isUpgrade = (payload.op >= op::kUpgradeSlot && payload.op <= op::kUpgradeFan);
+        if (isUpgrade) {
+            const wchar_t* itemName = OpToItemName(payload.op);
+            const uint32_t holdSeq = coop::hand_item::MainHoldSeq(senderSlot);
+            const std::wstring curItem = coop::hand_item::HeldItem(senderSlot);
+            const std::wstring lastItem = coop::hand_item::LastHeldItem(senderSlot);
+            const bool alreadyConsumed = (holdSeq != 0 && g_slots[senderSlot].lastConsumedHoldSeq == holdSeq);
+            const bool matches = itemName &&
+                ((_wcsicmp(curItem.c_str(), itemName) == 0) ||
+                 (!coop::hand_item::HoldsItem(senderSlot) && _wcsicmp(lastItem.c_str(), itemName) == 0 && holdSeq != 0));
+            if (matches && !alreadyConsumed) {
+                if (holdSeq != 0) g_slots[senderSlot].lastConsumedHoldSeq = holdSeq;
+                const std::wstring key = coop::net::StringFromWireKey(payload.key);
+                void* miner = key.empty() ? nullptr : coop::prop_key_index::Find(key);
+                UE_LOGW("[MINER] DENY slot=%u -- intent queue full; refunding '%ls'", senderSlot, itemName);
+                RefundUpgrade(senderSlot, itemName, (miner && Miner::IsMiner(miner)) ? miner : nullptr);
+                return;
+            }
+        }
         UE_LOGW("[MINER] DENY slot=%u -- intent queue full", senderSlot);
     }
 }
@@ -550,10 +637,14 @@ void QueueConnectBroadcastForSlot(int slot) {
     });
 }
 
-void OnDisconnect() {
+void OnWorldChange() {
     g_hostTracked.clear();
     g_clientWants.clear();
     g_lastHostPollMs = 0;
+}
+
+void OnDisconnect() {
+    OnWorldChange();
     for (uint8_t slot = 0; slot < coop::net::kMaxPeers; ++slot) {
         g_slots[slot].lastConsumedHoldSeq = 0;
     }

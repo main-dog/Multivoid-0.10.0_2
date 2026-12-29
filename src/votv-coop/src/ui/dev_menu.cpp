@@ -12,7 +12,11 @@
 #include "coop/comms/peer_action_feed.h"
 #include "coop/player/nameplate.h"
 #include "coop/player/nick_color.h"
+#include "coop/session/player_handshake.h"
+#include "coop/session/session_manager.h"
+#include "coop/text/utf8_codec.h"
 #include "coop/config/config.h"
+#include "ue_wrap/core/game_thread.h"
 #include "ui/fonts.h"
 #include "ui/overlay_backend.h"  // Kind() -- the "Graphics API" line
 #include "coop/player/roster.h"  // LocalIsHost -- the Administration role gate
@@ -90,6 +94,10 @@ void RenderChatPref() {
     if (ImGui::Checkbox(l10n::Label(l10n::T("Peer action notifications"), "peer_action_notifications"), &on))
         coop::config::SetValue(::coop::config_registry::rows::ui_chat_peer_actions,
                                on ? "1" : "0");
+    bool skinLines = coop::config::ResolveFlag(::coop::config_registry::rows::ui_chat_skin_changes);
+    if (ImGui::Checkbox(l10n::Label(l10n::T("Skin change notifications"), "skin_change_notifications"), &skinLines))
+        coop::config::SetValue(::coop::config_registry::rows::ui_chat_skin_changes,
+                               skinLines ? "1" : "0");
     ImGui::TextDisabled("%s", l10n::T("Show a chat line when another player does a shared action\n"
                                       "(e.g. deletes an email). Local preference; persists across\n"
                                       "sessions (ui.chat.peer_actions)."));
@@ -103,6 +111,37 @@ void RenderNameplatePref() {
         coop::config::SetValue(::coop::config_registry::rows::nameplate, on ? "1" : "0");
     ImGui::TextDisabled("%s", l10n::T("Off = your floating name/health bar disappears on every peer's\n"
                                       "screen -- synced live and to late joiners; persists across sessions."));
+
+    // Live mid-session display name (RAW-620).
+    ImGui::Spacing();
+    ImGui::SeparatorText(l10n::Label(l10n::T("Display name"), "display_name"));
+    static char sNickBuf[64] = {};
+    static bool sNickInit = false;
+    if (!sNickInit) {
+        sNickInit = true;
+        std::snprintf(sNickBuf, sizeof(sNickBuf), "%s", coop::session_manager::Nickname().c_str());
+    }
+    ImGui::SetNextItemWidth(S(220.f));
+    const bool nickEnter = ImGui::InputText("##live_nick", sNickBuf, sizeof(sNickBuf),
+                                            ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    const bool nickApply = ImGui::SmallButton(l10n::Label(l10n::T("Apply"), "apply_live_nick"));
+    if (nickEnter || nickApply) {
+        if (coop::session_manager::SetNickname(sNickBuf)) {
+            const std::string utf8 = coop::session_manager::Nickname();
+            coop::config::SetValue(::coop::config_registry::rows::net_nick, utf8.c_str());
+            std::wstring wide;
+            if (coop::text::FromUtf8Strict(utf8.data(), utf8.size(), &wide) && !wide.empty()) {
+                ue_wrap::game_thread::Post([wide] {
+                    if (coop::net::Session* s = coop::player_handshake::ActiveSession())
+                        coop::player_handshake::AnnounceLocalNickname(*s, wide);
+                    else
+                        coop::player_handshake::SetLocalNickname(wide);
+                });
+            }
+        }
+        std::snprintf(sNickBuf, sizeof(sNickBuf), "%s", coop::session_manager::Nickname().c_str());
+    }
 
     // The local player's nick COLOUR preference. SYNCED (a live NickColorChange plus the Join
     // colour field for late joiners) and persisted (multivoid.ini nick_color=). Committed on a

@@ -10,6 +10,8 @@
 #include "coop/interactables/atv_passenger.h"
 #include "coop/interactables/atv_sync.h"
 #include "coop/interactables/atv_trunk_sync.h"
+#include "coop/interactables/cargo_lift_sync.h"
+#include "coop/player/chair_seat.h"
 #include "coop/player/sleep_sync.h"
 #include "coop/interactables/device_occupancy.h"
 #include "coop/world/email_sync.h"
@@ -20,7 +22,20 @@
 #include "coop/interactables/grime_sync.h"
 #include "coop/interactables/interactable_sync.h"
 #include "coop/interactables/microwave_sync.h"
+#include "coop/interactables/desk_short_sync.h"
+#include "coop/interactables/discbox_sync.h"
+#include "coop/interactables/kitchen_appliance_sync.h"
+#include "coop/interactables/cover_sync.h"
+#include "coop/props/child_break_sync.h"
+#include "coop/interactables/camera_sync.h"
+#include "coop/interactables/prop_switch_sync.h"
+#include "coop/interactables/gasoline_sync.h"
+#include "coop/interactables/laptop_parts_sync.h"
 #include "coop/interactables/miner_sync.h"
+#include "coop/interactables/power_devices_sync.h"
+#include "coop/interactables/radar_mods_sync.h"
+#include "coop/interactables/sat_console_sync.h"
+#include "coop/world/poster_sync.h"
 #include "coop/interactables/cord_sync.h"
 #include "coop/interactables/swinger_join_pose.h"  // HOST->CLIENT an open lid's rest place
 #include "coop/creatures/kerfur_convert_client.h"
@@ -88,7 +103,7 @@ bool HandleStateEvent(net::Session& session,
             (msg.senderPeerSlot >= 0 && msg.senderPeerSlot < net::kMaxPeers)
                 ? static_cast<uint8_t>(msg.senderPeerSlot)
                 : static_cast<uint8_t>(0xFF);
-        coop::interactable_sync::OnReliable(static_cast<uint8_t>(msg.kind), p, senderSlot);
+        coop::interactable_sync::OnReliable(static_cast<uint16_t>(msg.kind), p, senderSlot);
         break;
     }
     case net::ReliableKind::KeypadState: {
@@ -610,7 +625,7 @@ bool HandleStateEvent(net::Session& session,
         break;
     }
     // The client-to-host requests (the door open, the kerfur convert and command, the grab and
-    // throw intents, the prop drop, and the pile resync kept for its planned sender) are in
+    // throw intents, the prop drop, and pile resync) are in
     // event_dispatch_intent.cpp.
     case net::ReliableKind::KerfurConvert: {
         // The host-to-all kerfur form-transition broadcast, the sole conversion-transition signal. Client-only
@@ -725,6 +740,135 @@ bool HandleStateEvent(net::Session& session,
         if (p.accumulatedPoints < 0) break;
         if (p.gpus > 16 || p.slots > 16 || p.fans > 6) break;
         coop::miner_sync::OnState(p);
+        break;
+    }
+    case net::ReliableKind::ConsoleAlert: {
+        if (session.role() != net::Role::Client || msg.senderPeerSlot != 0) break;
+        net::ConsoleAlertPayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        if (p.len >= sizeof(p.text)) break;
+        coop::sat_console_sync::OnConsoleAlert(p);
+        break;
+    }
+    case net::ReliableKind::DiscBoxState: {
+        net::DiscBoxStatePayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        if (p.key.len == 0 || p.key.len > sizeof(p.key.data)) break;
+        if (p.count > net::kDiscBoxMaxItems) break;
+        coop::discbox_sync::OnPacket(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::RadarModsState: {
+        net::RadarModsStatePayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::radar_mods_sync::OnPacket(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::PosterSyncState: {
+        if (session.role() != net::Role::Client || msg.senderPeerSlot != 0) break;
+        net::PosterSyncStatePayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::poster_sync::OnPacket(p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::LaptopPartsState: {
+        if (session.role() != net::Role::Client || msg.senderPeerSlot != 0) break;
+        net::LaptopPartsStatePayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::laptop_parts_sync::OnState(p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::DeskShortState: {
+        net::DeskShortStatePayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::desk_short_sync::OnPacket(session, p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::PowerDeviceState: {
+        if (session.role() != net::Role::Client || msg.senderPeerSlot != 0) break;
+        net::PowerDeviceStatePayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::power_devices_sync::OnState(p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::KitchenApplianceState: {
+        if (session.role() != net::Role::Client || msg.senderPeerSlot != 0) break;
+        net::KitchenApplianceStatePayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::kitchen_appliance_sync::OnState(p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::CoverState: {
+        if (session.role() != net::Role::Client || msg.senderPeerSlot != 0) break;
+        net::CoverStatePayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::cover_sync::OnState(p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::DoorDamageLeaves: {
+        if (session.role() != net::Role::Client || msg.senderPeerSlot != 0) break;
+        net::DoorDamageLeavesPayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        break;
+    }
+    case net::ReliableKind::ChildBreakState: {
+        if (session.role() != net::Role::Client || msg.senderPeerSlot != 0) break;
+        net::ChildBreakStatePayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::child_break_sync::OnState(p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::CameraSyncState: {
+        if (session.role() != net::Role::Client || msg.senderPeerSlot != 0) break;
+        net::CameraSyncStatePayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::camera_sync::OnState(p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::PropSwitchState: {
+        if (session.role() != net::Role::Client || msg.senderPeerSlot != 0) break;
+        net::PropSwitchStatePayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::prop_switch_sync::OnState(p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::ChairSeatState: {
+        if (msg.payloadLen != sizeof(net::ChairSeatStatePayload)) break;
+        net::ChairSeatStatePayload p{};
+        std::memcpy(&p, msg.payload, sizeof(p));
+        const uint8_t slot = (msg.senderPeerSlot >= 0 && msg.senderPeerSlot < net::kMaxPeers)
+                                 ? static_cast<uint8_t>(msg.senderPeerSlot)
+                                 : static_cast<uint8_t>(0xFF);
+        coop::chair_seat::OnReliable(p, slot);
+        break;
+    }
+    case net::ReliableKind::CargoLiftState: {
+        if (session.role() != net::Role::Client || msg.senderPeerSlot != 0) break;
+        if (msg.payloadLen != sizeof(net::CargoLiftStatePayload)) break;
+        net::CargoLiftStatePayload p{};
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::cargo_lift_sync::OnState(p, static_cast<uint8_t>(msg.senderPeerSlot));
+        break;
+    }
+    case net::ReliableKind::GasolineState: {
+        if (session.role() != net::Role::Client || msg.senderPeerSlot != 0) break;
+        net::GasolineStatePayload p{};
+        if (msg.payloadLen != sizeof(p)) break;
+        std::memcpy(&p, msg.payload, sizeof(p));
+        coop::gasoline_sync::OnState(p, static_cast<uint8_t>(msg.senderPeerSlot));
         break;
     }
     default:

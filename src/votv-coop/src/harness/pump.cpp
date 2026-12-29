@@ -5,6 +5,8 @@
 #include "coop/comms/chat_feed.h"
 #include "coop/props/prop_key_index.h"
 #include "coop/dev/class_lifetime_probe.h"
+#include "coop/dev/b14_drill.h"
+#include "coop/dev/b15_drill.h"
 #include "coop/dev/init_seam_probe.h"
 #include "coop/dev/key_parity_probe.h"
 #include "coop/dev/mannequin_drill.h"
@@ -57,6 +59,8 @@ void TickShutdownHooks() {
     coop::revive_protection::Install();
     coop::puppet_save_skip::Install();
     coop::gamefix::panel_color_fix::Tick();
+    coop::dev::b14_drill::TickSolo();
+    coop::dev::b15_drill::TickSolo();
     coop::player::run_end_travel::Install(s);
 }
 

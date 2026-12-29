@@ -160,7 +160,12 @@ void* Materialize(const coop::net::PropSpawnPayload& payload, int senderSlot,
             UE_LOGI("remote_prop::OnSpawn: setKey resolved on the Aprop_C base for leaf '%ls'",
                     classW.c_str());
     }
-    if (!setKeyFn) {
+    const bool dispenser = ue_wrap::prop::IsTrashBitsPile(spawned) && !keyW.empty() && keyW != L"None";
+    if (dispenser) {
+        ue_wrap::prop::SetDispenserKey(spawned, ue_wrap::fname_utils::StringToFName(keyW));
+    } else if (!setKeyFn && (keyW.empty() || keyW == L"None")) {
+        // A clump is identified exclusively by its element id.
+    } else if (!setKeyFn) {
         UE_LOGW("remote_prop::OnSpawn: setKey UFunction not found on class '%ls' -- spawn will use auto-generated Key",
                 classW.c_str());
     } else {
@@ -223,6 +228,9 @@ void* Materialize(const coop::net::PropSpawnPayload& payload, int senderSlot,
             return nullptr;
         }
     }
+    if (dispenser && ue_wrap::prop::GetInteractableKeyString(spawned) != keyW &&
+        !ue_wrap::prop::SetDispenserKey(spawned, ue_wrap::fname_utils::StringToFName(keyW)))
+        UE_LOGW("remote_prop::OnSpawn: could not restore dispenser key '%ls'", keyW.c_str());
     UE_LOGI("remote_prop::OnSpawn: spawned %p of '%ls' at (%.1f, %.1f, %.1f)",
             spawned, classW.c_str(), payload.locX, payload.locY, payload.locZ);
     // Ambient owner-effect mirrors (the pinecone, stick and crystal): the native prop

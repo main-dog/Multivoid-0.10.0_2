@@ -551,6 +551,53 @@ bool ForceMainPlayerWakeup(void* mainPlayer) {
     return Call(mainPlayer, f);
 }
 
+bool StopCharacterMovement(void* mainPlayer) {
+    if (!mainPlayer || !R::IsLive(mainPlayer)) return false;
+    bool stopped = false;
+    void* cmc = *reinterpret_cast<void* const*>(
+        reinterpret_cast<const uint8_t*>(mainPlayer) + P::off::ACharacter_CharacterMovement);
+    if (cmc && R::IsLive(cmc)) {
+        static void* s_stopFn = nullptr;
+        static void* s_cmcCls = nullptr;
+        void* cls = R::ClassOf(cmc);
+        if (cls != s_cmcCls || !s_stopFn) {
+            s_cmcCls = cls;
+            s_stopFn = R::FindDispatchFunctionCached(cls, L"StopMovementImmediately");
+            if (!s_stopFn) {
+                if (void* base = R::FindClass(L"CharacterMovementComponent"))
+                    s_stopFn = R::FindFunction(base, L"StopMovementImmediately");
+            }
+        }
+        if (s_stopFn) {
+            ParamFrame f(s_stopFn);
+            if (f.valid() && Call(cmc, f)) stopped = true;
+        }
+        // Fallback/reinforcement: zero Velocity and pending vectors directly if present.
+        constexpr size_t kUMovementComponent_Velocity = 0xC4;
+        const FVector zero{};
+        *reinterpret_cast<FVector*>(reinterpret_cast<uint8_t*>(cmc) + kUMovementComponent_Velocity) = zero;
+        static int32_t s_accelOff = -2, s_impOff = -2, s_forceOff = -2, s_launchOff = -2;
+        if (s_accelOff == -2) {
+            s_accelOff = R::FindPropertyOffset(cls, L"Acceleration");
+            s_impOff = R::FindPropertyOffset(cls, L"PendingImpulseToApply");
+            s_forceOff = R::FindPropertyOffset(cls, L"PendingForceToApply");
+            s_launchOff = R::FindPropertyOffset(cls, L"PendingLaunchVelocity");
+        }
+        auto* cb = reinterpret_cast<uint8_t*>(cmc);
+        if (s_accelOff >= 0) *reinterpret_cast<FVector*>(cb + s_accelOff) = zero;
+        if (s_impOff >= 0) *reinterpret_cast<FVector*>(cb + s_impOff) = zero;
+        if (s_forceOff >= 0) *reinterpret_cast<FVector*>(cb + s_forceOff) = zero;
+        if (s_launchOff >= 0) *reinterpret_cast<FVector*>(cb + s_launchOff) = zero;
+        stopped = true;
+    }
+    // Also clear any residual physics velocity on the actor root body if simulating.
+    void* root = RootComponentOf(mainPlayer);
+    if (root && R::IsLive(root) && IsActorRootSimulatingPhysics(mainPlayer)) {
+        SetActorRootPhysicsVelocity(mainPlayer, FVector{}, FVector{});
+    }
+    return stopped;
+}
+
 namespace {
 // The can-ragdoll flag: the ragdoll verb's own pre-condition early-out, and the single choke
 // point for every ragdoll cause on a pawn, death included, since the dead flag is set only

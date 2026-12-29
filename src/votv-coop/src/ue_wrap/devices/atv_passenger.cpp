@@ -28,10 +28,11 @@ namespace E = engine;
 // the game's ATV by the passenger drill's `geom` lines: behind the driver's seat (its top at z 71 under x -40 to -60, the
 // driver's own centre at 90, so a seated body's centre rides 19 above what it sits on) the rig has a flat rear deck at z 56
 // to 62 from x -40 to -130 and past y +-60, 53 at its back edge. Three riders sit abreast across it, 19 above its surface.
-constexpr FVector kSeatOffsets[kSeats] = {
+constexpr FVector kSeatOffsets[kSeats + 1] = {
     {-80.f,   0.f, 75.f},   // 0: behind the driver, on the middle of the deck (surface z 56)
     {-80.f, -45.f, 80.f},   // 1: the deck's left (surface z 61)
     {-80.f,  45.f, 80.f},   // 2: the deck's right (surface z 61)
+    {-20.f,   0.f, 90.f},   // the visible driver at the bars, away from the hidden capsule
 };
 
 // UCharacterMovementComponent::SetMovementMode's byte: MOVE_None stops every input, MOVE_Walking is the ground default.
@@ -116,6 +117,16 @@ bool AttachToRoot(void* rider, void* atv) {
     return Call(rider, f);
 }
 
+// mainPlayer traces from lastLoc to detect an unplanned move through geometry.
+// The native driver and teleportWObackrooms reset this origin when moving a body.
+void NoteSeatMove(void* player) {
+    static R::InstanceOffset last{L"lastLoc"};
+    const int off = last.Of(player);
+    FVector at{};
+    if (off >= 0 && E::TryGetActorLocation(player, at))
+        *reinterpret_cast<FVector*>(static_cast<uint8_t*>(player) + off) = at;
+}
+
 // The first hit of a trace down from `top` to `bottom`, or false.
 bool Ground(void* ctx, const FVector& top, const FVector& bottom, trace::Hit& hit) {
     return trace::LineHitStatDyn(ctx, top, bottom, &hit) && hit.blocked && hit.normal.Z >= kExitMinNormalZ;
@@ -123,12 +134,31 @@ bool Ground(void* ctx, const FVector& top, const FVector& bottom, trace::Hit& hi
 
 }  // namespace
 
+bool HasDeck(void* atv) {
+    return atv && R::ClassNameOf(atv) == L"ATV_C";
+}
+
+bool JumpDown(void* player) {
+    void* pc = E::GetController(player);
+    void* lib = R::FindClassDefaultObject(L"lib_C");
+    if (!pc || !lib) return false;
+    void* lookup = R::FindDispatchFunctionCached(R::ClassOf(lib), L"getKeybindFromName");
+    void* query = R::FindDispatchFunctionCached(R::ClassOf(pc), L"IsInputKeyDown");
+    if (!lookup || !query) return false;
+    ParamFrame binding(lookup), input(query);
+    if (!binding.valid() || !input.valid() ||
+        !binding.Set(L"name", fname_utils::StringToFName(L"jump")) ||
+        !binding.Set<void*>(L"__WorldContext", player) || !Call(lib, binding)) return false;
+    const auto key = binding.Get<R::FName>(L"bind");
+    return key.ComparisonIndex && input.Set(L"Key", key) && Call(pc, input) && input.Get<bool>(L"ReturnValue");
+}
+
 FVector SeatOffset(int seat) {
-    return seat >= 0 && seat < kSeats ? kSeatOffsets[seat] : FVector{};
+    return seat >= 0 && seat <= kDriver ? kSeatOffsets[seat] : FVector{};
 }
 
 bool SeatWorldLocation(void* atv, int seat, FVector& out) {
-    if (seat < 0 || seat >= kSeats) return false;
+    if (seat < 0 || seat > kDriver) return false;
     FVector loc{};
     FRotator rot{};
     if (!atv::GetRootTransform(atv, loc, rot)) return false;
@@ -138,7 +168,8 @@ bool SeatWorldLocation(void* atv, int seat, FVector& out) {
 }
 
 bool SeatRider(void* rider, void* atv, int seat, bool local) {
-    if (!rider || !atv || !R::IsLive(rider) || !R::IsLive(atv) || seat < 0 || seat >= kSeats) return false;
+    if (!rider || !atv || !R::IsLive(rider) || !R::IsLive(atv) || seat < 0 || seat > kDriver) return false;
+    if (local && seat == kDriver) return false;
     // Collision off first, so the attach's own snap cannot shove the rig; a local player's movement stops with it.
     E::SetActorEnableCollision(rider, false);
     if (local) SetMovementMode(rider, kMoveNone);
@@ -148,11 +179,12 @@ bool SeatRider(void* rider, void* atv, int seat, bool local) {
         if (local) SetMovementMode(rider, kMoveWalking);
         return false;
     }
+    if (local) NoteSeatMove(rider);
     return true;
 }
 
 bool MoveRider(void* rider, void* atv, int seat) {
-    if (!rider || !atv || !R::IsLive(rider) || !R::IsLive(atv) || seat < 0 || seat >= kSeats) return false;
+    if (!rider || !atv || !R::IsLive(rider) || !R::IsLive(atv) || seat < 0 || seat > kDriver) return false;
     return SetRelativeLocation(rider, kSeatOffsets[seat]);
 }
 
@@ -165,7 +197,10 @@ bool ReleaseRider(void* rider, bool local, const FVector* placeAt) {
         E::TeleportTo(rider, *placeAt, FRotator{0.f, rot.Yaw, 0.f});
     }
     E::SetActorEnableCollision(rider, true);
-    if (local) SetMovementMode(rider, kMoveWalking);
+    if (local) {
+        SetMovementMode(rider, kMoveWalking);
+        if (placeAt) NoteSeatMove(rider);
+    }
     return true;
 }
 

@@ -26,7 +26,9 @@ void Note(uint8_t slot, bool has, const std::wstring& cls, uint64_t nowMs);
 // nowMs - windowMs. There is no `fromMs <= nowMs` bound, deliberately: a hold that began after `nowMs`, open or
 // already closed, also counts, so a launcher taken and fired at once is judged at the shot's arrival time, before the
 // hand lane applied the take.
-bool HeldWithin(uint8_t slot, const wchar_t* cls, uint64_t windowMs, uint64_t nowMs);
+enum class Match { Exact, IncludeDerived };
+bool HeldWithin(uint8_t slot, const wchar_t* cls, uint64_t windowMs, uint64_t nowMs,
+                Match match = Match::Exact);
 
 // Forgets `slot`'s entries (its leave, a session reset).
 void Clear(uint8_t slot);

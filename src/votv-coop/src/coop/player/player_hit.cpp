@@ -27,6 +27,7 @@
 #include <cstring>
 #include <cwchar>
 #include <string>
+#include <vector>
 
 namespace coop::player_hit {
 namespace {
@@ -143,6 +144,20 @@ struct ApplyScope {
     ~ApplyScope() { --g_applyDepth; }
 };
 
+// Same-frame Krampus spawns need a presentation opportunity before ragdoll
+// takes over the camera. Never wait for the player to look at the attacker.
+struct PendingStab {
+    coop::net::PlayerHitPayload hit;
+    ue_wrap::CachedObjRef victim;
+    unsigned ticks = 0;
+};
+std::vector<PendingStab> g_pending;
+
+bool NewMirror(const coop::net::PlayerHitPayload& p) {
+    auto* npc = EL::NpcMirrors().Get(p.sourceEid);
+    return npc && npc->LiveActor() && !npc->PastFirstFrames();
+}
+
 // The verb on this machine's own player. Game thread.
 void Apply(const coop::net::PlayerHitPayload& p) {
     auto& reg = coop::players::Registry::Get();
@@ -166,7 +181,7 @@ void Apply(const coop::net::PlayerHitPayload& p) {
     if (p.sourceEid != 0) {
         EL::Npc* mirror = EL::NpcMirrors().Get(p.sourceEid);
         source = mirror ? mirror->LiveActor() : nullptr;
-        if (!source) {
+        if (!source && p.verb == coop::net::kPlayerHitVerbAddDamage) {
             if (++g_droppedSource == 1)
                 UE_LOGW("player_hit: a hit from creature eid=%u whose mirror is not resolved -- dropped", p.sourceEid);
             return;
@@ -226,7 +241,29 @@ void OnReceived(const uint8_t* data, size_t len) {
                 static_cast<unsigned>(p.bone), p.damage);
         return;
     }
-    GT::Post([p] { Apply(p); });
+    GT::Post([p] {
+        if (p.verb == coop::net::kPlayerHitVerbPunch && p.sourceEid && NewMirror(p) && g_pending.size() < 16) {
+            auto& pending = g_pending.emplace_back();
+            pending.hit = p;
+            pending.victim.Set(coop::players::Registry::Get().Local());
+            UE_LOGI("[HIT] queued first-frame stab eid=%u", p.sourceEid);
+            return;
+        }
+        Apply(p);
+    });
+}
+
+void ClearPending() { g_pending.clear(); }
+
+void TickPending() {
+    if (g_pending.empty()) return;
+    for (auto it = g_pending.begin(); it != g_pending.end();) {
+        if (++it->ticks < 4 && NewMirror(it->hit)) { ++it; continue; }
+        auto hit = it->hit;
+        auto* victim = it->victim.Get();
+        it = g_pending.erase(it);
+        if (victim && victim == coop::players::Registry::Get().Local()) Apply(hit);
+    }
 }
 
 uint8_t BoneIndex(const std::wstring& name) {

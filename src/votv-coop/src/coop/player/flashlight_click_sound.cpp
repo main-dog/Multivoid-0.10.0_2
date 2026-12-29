@@ -52,8 +52,11 @@ void PlayIfStateChanged(void* puppetActor, uint8_t peerSlot, bool newState) {
     const int curState = newState ? 1 : 0;
     bool stateChanged = false;
     if (peerSlot < coop::players::kMaxPeers) {
-        stateChanged = (g_lastAppliedStateByPeer[peerSlot].state != curState);
+        const int prev = g_lastAppliedStateByPeer[peerSlot].state;
         g_lastAppliedStateByPeer[peerSlot].state = curState;
+        // RAW-671: puppets spawn OFF, so an initial OFF packet (-1 -> 0) is not a click edge.
+        if (prev == -1 && curState == 0) return;
+        stateChanged = (prev != curState);
     } else {
         // Out-of-range peer slot (defensive). Treat every apply as a state
         // change so we still click; the array is sized to the central

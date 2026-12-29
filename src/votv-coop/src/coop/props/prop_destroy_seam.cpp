@@ -242,10 +242,14 @@ void DestroySeamBody(void* self, HandView handView) {
     // result, so the seller is told. The sale carries the same identity pair as this destroy, the
     // key first and the eid as the keyless fallback: a client mints no Element row for its own
     // save-loaded keyed prop, so the eid alone was 0 for exactly the props a player shoots.
-    if (coop::coingun_sync::IsInCoinGunVerb())
+    const bool inCoinGun = coop::coingun_sync::IsInCoinGunVerb();
+    if (inCoinGun)
         coop::coingun_sync::SendSaleForDyingProp(keyless ? std::wstring() : keyStr, dp.elementId);
 
-    if (!actLatched) {
+    // On a client's coin-gun shot, do NOT send PropDestroy: the host arbiter owns the transaction
+    // and destroys its own copy (broadcasting PropDestroy) on success, or keeps it alive and
+    // re-expresses it to the client on refusal so the item is never silently lost.
+    if (!actLatched && !(inCoinGun && s->role() == coop::net::Role::Client)) {
         s->SendPropDestroy(dp);  // channel queues internally; always accepted
         coop::dev::dronesack_drill::NoteBroadcast(self);
     }

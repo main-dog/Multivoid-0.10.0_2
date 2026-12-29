@@ -273,6 +273,16 @@ void RemotePlayer::SetTargetPose(const coop::net::PoseSnapshot& snap) {
               coop::net::DequantizeUnitFraction(snap.foodFrac),
               coop::net::DequantizeUnitFraction(snap.sleepFrac));
 
+    // Update stateBits first so IsDead() and ragdoll display see the current packet's bits.
+    curStateBits_ = snap.stateBits;
+    const ue_wrap::FVector tgtPos{snap.x, snap.y, snap.z};
+    // On the first packet, snap actor_ to tgtPos BEFORE spawning a ragdoll body so a late joiner
+    // sees an already-dead/ragdolled peer at the corpse location, not the spawn placeholder (RAW-085).
+    if (!hasPose_) {
+        curPos_ = tgtPos;
+        E::SetActorLocation(actor_, tgtPos);
+    }
+
     // The ragdoll display, edge-detected off the streamed bit (RagdollDisplay owns the lifecycle);
     // a stop re-bases the presentation yaw on the wire truth, since its Update was skipped during
     // the flop.
@@ -282,8 +292,6 @@ void RemotePlayer::SetTargetPose(const coop::net::PoseSnapshot& snap) {
     }
 
     ShowBurning((snap.stateBits & coop::net::kStateBitBurning) != 0);
-
-    const ue_wrap::FVector tgtPos{snap.x, snap.y, snap.z};
 
     // The first packet: the puppet sits at the placeholder placement, so snap rather than
     // interpolate across the whole vector.
@@ -492,6 +500,7 @@ void RemotePlayer::Destroy() {
     internalIdx_ = -1;
     hasPose_ = false;
     seated_ = false;
+    chairSeated_ = false;
     window_.Close();
     dirty_ = false;
     bodyYaw_.Reset(0.f);    // clears the latch + dt clock; re-seeded at the next Spawn
@@ -535,7 +544,9 @@ void RemotePlayer::ApplyToEngine() {
     // The wire carries the source's actor Z (the capsule centre, MTA's vPos shape, unaffected by BP
     // init transients), and the puppet's actor is the wire pose unchanged: both ends are
     // mainPlayer_C, so no actor-level Z or yaw offset exists.
-    E::SetActorLocation(actor_, curPos_);
+    //An attached rider follows the local suspension/chair, not the delayed pose stream.
+    const bool seated = IsSeated();
+    if (!seated) E::SetActorLocation(actor_, curPos_);
     // bodyYaw_ (the presentation), not curYaw_ (the wire truth): standing, the body holds so the
     // head can lead.
     E::SetActorRotation(actor_, ue_wrap::FRotator{0.f, bodyYaw_.Yaw(), 0.f});
@@ -586,15 +597,16 @@ void RemotePlayer::ApplyToEngine() {
     // MOVE_Walking), which the AnimBP reads for the foot-IK alpha. Through ue_wrap::puppet, so the
     // CMC offsets stay in the wrapper.
     {
-        // A seated puppet rides a vehicle: the stream's speed is the vehicle's, and the seat is not a fall.
-        const float speed = seated_ ? 0.f : curSpeed_;
+        // A seated puppet rides a vehicle or chair: the stream's speed is not locomotion.
+        const float speed = seated ? 0.f : curSpeed_;
         const float yawRad = curYaw_ * 0.01745329252f;  // PI/180
         const ue_wrap::FVector vel{
             std::cos(yawRad) * speed,
             std::sin(yawRad) * speed,
             0.f,
         };
-        const bool inAir = !seated_ && (curStateBits_ & coop::net::kStateBitInAir) != 0;
+        const bool inAir = !seated && (curStateBits_ & coop::net::kStateBitInAir) != 0;
+        const bool crouched = !seated && (curStateBits_ & coop::net::kStateBitCrouched) != 0;
         Pup::DriveCharacterMovement(actor_, vel, inAir);
         // Run-loudness parity: lib_C::step's volume reads MaxWalkSpeed, which the parked puppet
         // never updates, so the native sprint knob is mirrored from the streamed speed at the
@@ -607,11 +619,13 @@ void RemotePlayer::ApplyToEngine() {
         // step and the skin step effects (two accumulators drift apart into doubled steps). The
         // default step's volume is the skin layer's call: a replace-mode variant mutes it to 0, and
         // lib step still runs its trace, water and friction side effects.
-        if (!seated_ && footsteps_.StepDue(curPos_, curSpeed_, !inAir)) {
+        if (!seated && footsteps_.StepDue(curPos_, curSpeed_, !inAir, crouched)) {
+            bool foundGround = true;
             ue_wrap::votv_lib::CharacterStep(
                 actor_, coop::skin_effects::DefaultStepVolume(
-                            actor_, coop::puppet_footsteps::Stride::kStepVolume));
-            coop::skin_effects::OnStep(actor_, curPos_);
+                            actor_, coop::puppet_footsteps::Stride::kStepVolume),
+                &foundGround);
+            if (foundGround) coop::skin_effects::OnStep(actor_, curPos_);
         }
     }
 

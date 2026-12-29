@@ -68,7 +68,7 @@ sg::Verdict OnPryPre(const sg::Call& c) {
     if (g_replayDepth > 0) return sg::Verdict::Run;
     auto* s = ConnectedSession();
     if (!s || s->role() != coop::net::Role::Client) return sg::Verdict::Run;
-    if (!OwnsPryOf(c.object) || !ue_wrap::prop::PryReplacesProp(c.object)) return sg::Verdict::Run;
+    if (!OwnsPryOf(c.object)) return sg::Verdict::Run;  // RAW-039 [S1]: host judges ALL pried planks/radiators/TVs
     coop::net::PropPryIntentPayload p{};
     const std::wstring keyW = ue_wrap::prop::GetInteractableKeyString(c.object);
     if (!keyW.empty() && keyW != L"None") coop::net::WireKeyFromString(keyW, p.key);

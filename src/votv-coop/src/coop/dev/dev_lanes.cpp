@@ -30,6 +30,19 @@
 #include "coop/dev/rack_birth_drill.h"  // [dev] a rack born holding rows reaches the client, which sends no op
 #include "coop/dev/b023_drill.h"        // [dev] B02.3 deflate/disc-CDO/dronesack verification drill
 #include "coop/dev/b024_drill.h"        // [dev] B02.4 burst acts and openContainer glue drill
+#include "coop/dev/b03_drill.h"         // [dev] B03.1-B03.5 crash, hang, lifetime drill
+#include "coop/dev/b04_drill.h"         // [dev] B04.1/B04.3-B04.7 network, rights, security drill
+#include "coop/dev/b06_drill.h"
+#include "coop/dev/b07_drill.h"
+#include "coop/dev/b08_drill.h"
+#include "coop/dev/b09_drill.h"
+#include "coop/dev/b10_drill.h"
+#include "coop/dev/b11_drill.h"
+#include "coop/dev/b12_drill.h"
+#include "coop/dev/b14_drill.h"
+#include "coop/dev/b15_drill.h"
+#include "coop/dev/b16_drill.h"
+#include "coop/dev/b17_drill.h"
 #include "coop/dev/b05_drill.h"         // [dev] B05.1-B05.5 synced caves drills
 #include "coop/dev/burn_revive_drill.h"  // [dev] a client who dies burning is revived with no fire
 #include "coop/dev/cremator_probe.h"  // [dev] the cremator's own burn on the local player
@@ -261,6 +274,12 @@ void EndSession() {
     coop::dev::atv_spawn_drill::OnDisconnect();  // [dev] the spawn belongs to one session
     coop::dev::atv_health_drill::OnDisconnect();  // [dev] the phases and the walk belong to one session
     coop::dev::atv_eject_drill::OnDisconnect();  // [dev] the phases and the walk belong to one session
+    coop::dev::b10_drill::OnDisconnect();
+    coop::dev::b12_drill::OnDisconnect();
+    coop::dev::b14_drill::OnDisconnect();
+    coop::dev::b15_drill::OnDisconnect();
+    coop::dev::b16_drill::OnDisconnect();
+    coop::dev::b17_drill::OnDisconnect();
     coop::dev::atv_part_drill::OnDisconnect();  // [dev] back to the first step, the spawned ATV forgotten
     coop::dev::drill_chat::Reset();  // [dev] the queued lines and the talk budget belong to one session
     coop::dev::fall_drill::OnDisconnect();  // [dev] the drop belongs to one session
@@ -285,6 +304,8 @@ void EndSession() {
     coop::dev::rack_birth_drill::OnDisconnect();  // [dev] a rejoin's peers run the drill again
     coop::dev::b023_drill::OnDisconnect();  // [dev] a rejoin's peers run B02.3 again
     coop::dev::b024_drill::OnDisconnect();  // [dev] a rejoin's peers run B02.4 again
+    coop::dev::b03_drill::OnDisconnect();   // [dev] a rejoin's peers run B03 again
+    coop::dev::b04_drill::OnDisconnect();   // [dev] a rejoin's peers run B04 again
     coop::dev::b05_drill::OnDisconnect();   // [dev] a rejoin's client runs B05 again
     coop::dev::burn_revive_drill::OnDisconnect();  // [dev] a rejoin's client runs the drill again
     coop::dev::cremator_probe::OnDisconnect();  // [dev] a rejoin's client runs the probe again
@@ -349,6 +370,7 @@ void RearmSelftests() {
 }
 
 void TickLoadWindow(coop::net::Session& session) {
+    coop::dev::b05_drill::TickLoad(session);
     coop::dev::hotbar_icon_probe::Tick();  // [dev] the quick-slot bar's icons, decided during the load
     coop::dev::load_reroll_watch::Tick(session);  // [dev] what it watches runs inside the world load
     coop::dev::radio_tower_probe::Tick(session);  // [dev] the radio tower's state and calls (one string read when off)
@@ -477,6 +499,14 @@ void TickDrills(coop::net::Session& session) {
     coop::dev::rack_birth_drill::Tick();  // [dev] the rack birth drill (a latched read when off)
     coop::dev::b023_drill::Tick(session);  // [dev] B02.3 drill (a latched env read when off)
     coop::dev::b024_drill::Tick(session);  // [dev] B02.4 drill (a latched env read when off)
+    coop::dev::b03_drill::Tick(session);   // [dev] B03.1-B03.5 drill (a latched env read when off)
+    coop::dev::b04_drill::Tick(session);   // [dev] B04.1/B04.3-B04.7 drill (a latched env read when off)
+    coop::dev::b06_drill::Tick(session);
+    coop::dev::b07_drill::Tick(session);
+    coop::dev::b08_drill::Tick(session);
+    coop::dev::b09_drill::Tick(session);
+    coop::dev::b10_drill::Tick(session);
+    coop::dev::b11_drill::Tick(session);
     coop::dev::b05_drill::Tick(session);   // [dev] B05.1-B05.5 caves drill (a latched env read when off)
     coop::dev::burn_revive_drill::Tick();  // [dev] the burn revive drill (a latched read when off)
     coop::dev::cremator_probe::Tick();  // [dev] the cremator probe (a latched read when off)
@@ -494,6 +524,11 @@ void TickDrills(coop::net::Session& session) {
     coop::dev::death_seam_census::Tick();  // [dev] every element end the death seam announces (latched read when off)
     coop::dev::damage_probe::Tick();  // [dev] every player damage verb call: whose body, source, caller (latched read when off)
     coop::dev::grime_drill::Tick(&session);  // [dev] the grime drill's legs (a latched read when off)
+    coop::dev::b12_drill::Tick(session);
+    coop::dev::b14_drill::Tick(session);
+    coop::dev::b15_drill::Tick(session);
+    coop::dev::b16_drill::Tick(session);
+    coop::dev::b17_drill::Tick(session);
     coop::dev::vitals_keepalive::Tick();  // [dev] long-exposure keepalive (single latched read when off)
 }
 

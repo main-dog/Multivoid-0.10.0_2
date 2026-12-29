@@ -241,6 +241,12 @@ coop::net::PlayerHitPayload BuildPunch(const sg::Call& c) {
         sDamageLoc{L"damageLocation"};
     coop::net::PlayerHitPayload p{};
     p.verb = coop::net::kPlayerHitVerbPunch;
+    // A stab can arrive in the same client frame as the spawn. Identify
+    // this attacker's mirror without changing unrelated punch verbs.
+    if (c.callerObject && R::ClassNameOf(c.callerObject) == L"npc_krampus_C") {
+        const auto eid = coop::element::Registry::Get().EidForActor(c.callerObject);
+        if (eid != coop::element::kInvalidId) p.sourceEid = eid;
+    }
     p.damage = ReadFloat(c, sDamage);
     ReadVec(c, sFullBody, p.v0);
     ReadVec(c, sBoneImp, p.v1);

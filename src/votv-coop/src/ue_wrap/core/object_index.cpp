@@ -46,9 +46,7 @@ bool                                     g_seeded = false;
 bool                                     g_draining = false;  // a drain's callbacks run inside it
 Observer                                 g_observer{};
 // The listeners: few, registered at boot, called in registration order. Game thread.
-constexpr size_t                         kMaxListeners = 4;
-Listener                                 g_listeners[kMaxListeners]{};
-size_t                                   g_listenerCount = 0;
+std::vector<Listener>                   g_listeners;
 size_t                                   g_linked = 0;
 // The 60 s summary's counters. `recycled`: births whose slot and pointer a new object of another
 // class had taken by the drain; `refused`: entries ForEachInstance skipped, gone or recycled.
@@ -237,7 +235,7 @@ void ApplyCreated(const Event& ev) {
         ++g_relinked;
         void* const gone = s.cls;
         void* const goneObj = s.obj;
-        for (size_t i = 0; i < g_listenerCount; ++i)
+        for (size_t i = 0, n = g_listeners.size(); i < n; ++i)
             if (g_listeners[i].OnDeleted) g_listeners[i].OnDeleted(g_listeners[i].ctx, goneObj, gone, ev.index);
         if (Unlink(ev.index) && g_observer.OnClassGone) g_observer.OnClassGone(g_observer.ctx, gone);
     }
@@ -247,7 +245,7 @@ void ApplyCreated(const Event& ev) {
         g_observer.OnClassAppeared(g_observer.ctx, ev.cls, ev.obj);
     if (g_observer.OnObjectCreated)
         g_observer.OnObjectCreated(g_observer.ctx, ev.obj, ev.cls, ev.index);
-    for (size_t i = 0; i < g_listenerCount; ++i)
+    for (size_t i = 0, n = g_listeners.size(); i < n; ++i)
         if (g_listeners[i].OnCreated) g_listeners[i].OnCreated(g_listeners[i].ctx, ev.obj, ev.cls, ev.index);
 }
 
@@ -263,7 +261,7 @@ void ApplyDeleted(const Event& ev) {
     }
     void* cls = s.cls;
     ++g_deaths;
-    for (size_t i = 0; i < g_listenerCount; ++i)
+    for (size_t i = 0, n = g_listeners.size(); i < n; ++i)
         if (g_listeners[i].OnDeleted) g_listeners[i].OnDeleted(g_listeners[i].ctx, ev.obj, cls, ev.index);
     if (Unlink(ev.index) && g_observer.OnClassGone) g_observer.OnClassGone(g_observer.ctx, cls);
 }
@@ -403,12 +401,11 @@ size_t DrainAll() {
 bool AddListener(const Listener& l) {
     UE_ASSERT_GAME_THREAD("object_index::AddListener");
     if (!l.OnCreated && !l.OnDeleted) return false;
-    for (size_t i = 0; i < g_listenerCount; ++i)
+    for (size_t i = 0, n = g_listeners.size(); i < n; ++i)
         if (g_listeners[i].ctx == l.ctx && g_listeners[i].OnCreated == l.OnCreated &&
             g_listeners[i].OnDeleted == l.OnDeleted)
             return true;  // registered already
-    if (g_listenerCount >= kMaxListeners) return false;
-    g_listeners[g_listenerCount++] = l;
+    g_listeners.push_back(l);
     return true;
 }
 
@@ -446,6 +443,37 @@ size_t ForEachClass(ClassFn fn, void* ctx) {
         ++n;
     }
     return n;
+}
+
+size_t InstancesOf(const wchar_t* className, std::vector<void*>& out) {
+    UE_ASSERT_GAME_THREAD("object_index::InstancesOf");
+    out.clear();
+    if (!g_seeded || !className) return 0;
+    DrainAll();
+    void* cls = ClassByName(className);
+    if (!cls) return 0;
+    auto push = [](void* ctx, void* obj, int32_t) {
+        static_cast<std::vector<void*>*>(ctx)->push_back(obj);
+    };
+    return ForEachInstance(cls, push, &out);
+}
+
+size_t InstancesWhere(ClassPred pred, void* predCtx, std::vector<void*>& out) {
+    UE_ASSERT_GAME_THREAD("object_index::InstancesWhere");
+    out.clear();
+    if (!g_seeded || !pred) return 0;
+    DrainAll();
+    std::vector<void*> matchingClasses;
+    for (const auto& kv : g_classes) {
+        if (!ReadableInstance(kv.first, kv.second)) continue;
+        if (pred(kv.first, predCtx)) matchingClasses.push_back(kv.first);
+    }
+    auto push = [](void* ctx, void* obj, int32_t) {
+        static_cast<std::vector<void*>*>(ctx)->push_back(obj);
+    };
+    size_t total = 0;
+    for (void* cls : matchingClasses) total += ForEachInstance(cls, push, &out);
+    return total;
 }
 
 void SetObserver(const Observer& o) { g_observer = o; }

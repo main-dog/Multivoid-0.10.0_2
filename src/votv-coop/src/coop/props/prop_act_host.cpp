@@ -1,6 +1,8 @@
+#include "coop/props/prop_hold_claim.h"
 // coop/props/prop_act_host.cpp -- see coop/props/prop_act_host.h.
 
 #include "coop/props/prop_act_host.h"
+#include "prop_drive_rows.h"
 
 #include "coop/creatures/kerfur_entity.h"
 #include "coop/element/intent_authority.h"
@@ -172,7 +174,7 @@ std::optional<Tally> UseTraits(void* actor, internal::ActTraits& t) {
 // Does the act the request names fit `actor`, by the game's own conditions for that verb? The trash lanes own the
 // trash actors, so no verb takes them. Nothing is tallied here: `why` gets the first term that refuses, when one is
 // named.
-bool FitCensus(void* actor, uint8_t family, std::optional<Tally>& why) {
+bool FitCensus(void* actor, uint8_t family, std::optional<Tally>& why, int requester=-1) {
     why.reset();
     if (!internal::KnownFamily(family)) {
         why = Tally::FitBadFamily;
@@ -193,7 +195,17 @@ bool FitCensus(void* actor, uint8_t family, std::optional<Tally>& why) {
             return false;
         }
         t.driven = coop::remote_prop::IsActorDrivenByOtherThan(actor, -1);
-        if (family == static_cast<uint8_t>(PropActFamily::Pocket)) PocketTraits(actor, t);
+        if (family == static_cast<uint8_t>(PropActFamily::Pocket)) {
+            // Physics is parked on the host while this client's vacuum
+            // streams the prop. Only that syncer gets the driven fit.
+            if (requester>0) {
+                const auto eid=coop::element::Registry::Get().EidForActor(actor);
+                const auto* row=coop::prop_drive_host::FindByEid(eid);
+                if (row && row->syncer==requester && row->ref.Get()==actor && row->admittedEver)
+                    t.driven=true;
+            }
+            PocketTraits(actor, t);
+        }
         else HoldTraits(actor, t);
     }
     if (!t.read) NoteUnread(actor);
@@ -207,9 +219,9 @@ bool FitCensus(void* actor, uint8_t family, std::optional<Tally>& why) {
 
 // The request's verdict on its act: the first term that refuses is tallied; the reply stays WrongFamily. A verb byte
 // that names no verb is refused here as a second defence and not tallied: OnRequest tallied it on arrival.
-bool FamilyFits(void* actor, uint8_t family) {
+bool FamilyFits(void* actor, uint8_t family, int requester) {
     std::optional<Tally> why;
-    if (FitCensus(actor, family, why)) return true;
+    if (FitCensus(actor, family, why, requester)) return true;
     if (why && *why != Tally::FitBadFamily) ++g_tally[static_cast<int>(*why)];
     return false;
 }
@@ -235,7 +247,7 @@ void ReadInputs(uint8_t slot, const Queued& q, internal::ActInputs& in, void*& a
     actor = coop::element::LivePropActor(q.req.eid);
     in.live = actor != nullptr;
     if (!in.live) return;
-    in.heldByOther = coop::prop_hold::HeldByOther(actor, slot);
+    in.heldByOther = coop::prop_hold::HeldByOther(actor, slot) || coop::prop_hold_claim::IsNailed(actor);
     if (in.heldByOther) return;
     const EL::IntentSubject sub = tok.Authorize(actor);
     in.reach = sub.outcome;
@@ -254,7 +266,7 @@ void ReadInputs(uint8_t slot, const Queued& q, internal::ActInputs& in, void*& a
     }
     // The act's facts are the dear reads, so they come last; MTA's entry tests its cheap conditions first too
     // (trailer, action, occupant, then distance: CGame.cpp:3105-3113).
-    in.familyFits = FamilyFits(actor, q.req.family);
+    in.familyFits = FamilyFits(actor, q.req.family, slot);
 }
 
 // One queued request, judged.

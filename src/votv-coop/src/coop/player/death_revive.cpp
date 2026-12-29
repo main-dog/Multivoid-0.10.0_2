@@ -467,6 +467,8 @@ bool RunRevive(coop::net::Session& session, void* pawn) {
     //    and control rotation; it never calls fallen(), so it cannot re-arm the chain. Not
     //    forceGetUp (a latent delay that re-reads dead) and not wakeup (refuses while dead).
     const bool wokeUp = E::ForceMainPlayerWakeup(pawn);
+    // Clear residual momentum immediately after wakeup and again after teleport (RAW-699 drift fix).
+    const bool stoppedPre = E::StopCharacterMovement(pawn);
 
     // 4. Reposition to a floor point beside the base's bed (shelter_spot), not spawnLocation, which
     //    is just the transform at level start and can be kilometres from the corpse after a long
@@ -476,6 +478,13 @@ bool RunRevive(coop::net::Session& session, void* pawn) {
     g_lastTarget = target;
     const bool teleReported = coop::teleport_client::ApplyLocally(
         {target.x, target.y, target.z, 0.f, 0.f, 0.f});
+    const bool stoppedPost = E::StopCharacterMovement(pawn);
+
+    // 4b. Smooth 1.5s fade out of black (RAW-325 / commit f41721b576) -- also clears any held
+    //     camera fade left behind by Bad Sun / gameover_C (RAW-081).
+    const bool fadeOk = E::StartCameraFade(1.0f, 0.0f, 1.5f, false, false);
+    UE_LOGI("death_revive: revive camera fade started (1.0 -> 0.0 over 1.5s) ok=%d stop=%d/%d",
+            fadeOk ? 1 : 0, stoppedPre ? 1 : 0, stoppedPost ? 1 : 0);
 
     // 5. Only now the flag. (The menu-prep restore that used to sit here is gone with the writes
     //    it undid: cancelling the loadLevel body means they are never made.)

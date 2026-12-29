@@ -21,6 +21,7 @@
 namespace coop::net {
 class Session;
 struct BlobChunkPayload;
+struct ConsoleAlertPayload;
 }
 
 namespace coop::sat_console_sync {
@@ -34,6 +35,9 @@ void OnPeerWorldReady(int slot);
 void OnPeerGone(uint8_t slot);
 void OnWorldChange();
 void OnDisconnect();
+
+// CLIENT: receive host-broadcast broken-device alert line + optional alarm chime (RAW-152 / RAW-186).
+void OnConsoleAlert(const coop::net::ConsoleAlertPayload& p);
 
 // [dev] What the lane did, for the drill: the lines this client sent to run on the host, and on the host
 // the lines it ran for clients, the lines those runs printed back, the typists bound again to a terminal

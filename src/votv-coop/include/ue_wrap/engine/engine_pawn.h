@@ -29,6 +29,13 @@ FVector GetCameraLocation();
 
 FRotator GetCameraRotation();
 
+// APlayerCameraManager::StartCameraFade (fade between alpha values with black color). Game thread.
+bool StartCameraFade(float fromAlpha, float toAlpha, float duration,
+                     bool shouldFadeAudio = false, bool holdWhenFinished = false);
+
+// Read APlayerCameraManager::FadeAmount and bEnableFading via reflection. Game thread.
+bool ReadCameraFade(float& outFadeAmount, bool& outEnabled);
+
 // What MakePawnInert did: Made (the pawn was written), NotAPawn (null or a non-pawn actor; nothing written),
 // Unresolved (the Pawn class could not be looked up, so no actor could be judged; nothing written).
 enum class PawnInertResult { Made, NotAPawn, Unresolved };

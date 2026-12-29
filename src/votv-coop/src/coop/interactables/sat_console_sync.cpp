@@ -7,11 +7,14 @@
 #include "coop/net/blob_chunks.h"
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
+#include "coop/player/players_registry.h"
 #include "coop/session/player_handshake.h"  // GuidForSlot: a typist's durable identity
 
+#include "ue_wrap/core/call.h"
 #include "ue_wrap/core/game_thread.h"
 #include "ue_wrap/core/gc_pin.h"
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/script_gate.h"
 #include "ue_wrap/desk/console_desk.h"  // Instance: the desk a host terminal names as its panel
 #include "ue_wrap/desk/dish.h"          // IndexOf, DishByIndex, Count
@@ -41,8 +44,8 @@ using coop::net::ReliableKind;
 
 // The blobs. A dish is named by its gamemode.dishs index, a panel by its placed actor's name.
 constexpr uint8_t kOpLine = 0;  // typist -> host: [i32 dish][str name][str used panel][str line]
-constexpr uint8_t kOpLog  = 1;  // host -> typist: [u8 bracketsType][str text]
-constexpr uint8_t kOpBusy = 2;  // host -> typist: [u8 busy], the level, on each change and as a seed
+constexpr uint8_t kOpLog  = 1;  // host -> all: [u8 bracketsType][str consoleId][str text]
+constexpr uint8_t kOpBusy = 2;  // host -> all: [u8 busy][str consoleId]
 
 constexpr int32_t kNoDish = -1;  // init with no dish: the ROOT console
 
@@ -61,9 +64,25 @@ const wchar_t* const kErrLine  = L"<r>err</>";                   // the game's a
 UE_FACT_FN(kRowEnterCommand, "sat_console_sync", L"ui_console_C", L"enterCommand", Declared);
 UE_FACT_FN(kRowUbergraph, "sat_console_sync", L"ui_console_C", L"ExecuteUbergraph_ui_console", Declared);
 UE_FACT_FN(kRowWriteToLog, "sat_console_sync", L"ui_console_C", L"writeToLog", Declared);
+// RAW-619: remote player puppets must not trigger panel_SATconsole_C updName overlap (resets header to ROOT).
+UE_FACT_FN(kRowUpdNameBegin, "sat_console_sync", L"panel_SATconsole_C",
+           L"BndEvt__updName_K2Node_ComponentBoundEvent_0_ComponentBeginOverlapSignature__DelegateSignature", Declared);
+UE_FACT_FN(kRowUpdNameEnd, "sat_console_sync", L"panel_SATconsole_C",
+           L"BndEvt__panel_SATconsole_updName_K2Node_ComponentBoundEvent_1_ComponentEndOverlapSignature__DelegateSignature", Declared);
+// RAW-152 / RAW-186: broadcast broken server/dish/tower alerts and alarm chime to all peers.
+UE_FACT_FN(kRowAlertServer, "sat_console_sync", L"ui_console_C", L"serverBroken", Declared);
+UE_FACT_FN(kRowAlertDish,   "sat_console_sync", L"ui_console_C", L"coordDishBroken", Declared);
+UE_FACT_FN(kRowAlertTower,  "sat_console_sync", L"ui_console_C", L"radioTowerBroken", Declared);
+UE_FACT_FN(kRowAlertSat,    "sat_console_sync", L"panel_SATconsole_C", L"server alert", Declared);
 constexpr int kTagEnter = 0x53434E45;  // 'SCNE'
 constexpr int kTagWrite = 0x53434E57;  // 'SCNW'
 constexpr int kTagGraph = 0x53434E47;  // 'SCNG'
+constexpr int kTagUpdBegin = 0x53435530;  // 'SCU0'
+constexpr int kTagUpdEnd   = 0x53435531;  // 'SCU1'
+constexpr int kTagAlSrv    = 0x53434131;  // 'SCA1'
+constexpr int kTagAlDish   = 0x53434132;  // 'SCA2'
+constexpr int kTagAlTwr    = 0x53434133;  // 'SCA3'
+constexpr int kTagAlSat    = 0x53434134;  // 'SCA4'
 
 std::atomic<coop::net::Session*> g_session{nullptr};
 bool g_watched = false;
@@ -91,6 +110,7 @@ Outbox g_out[kMaxPeers];
 // then discarded, its command stopping where it stands.
 struct Terminal {
     std::string guid;
+    std::wstring consoleId;   // "ROOT" or panel name (RAW-525)
     ue_wrap::GcPin pin;
     void*   world = nullptr;  // the world it was made in, when known
     int     slot = -1;        // its typist's slot while connected, -1 once it left
@@ -159,19 +179,42 @@ void Enqueue(uint8_t slot, std::vector<uint8_t> blob) {
     if (Clock::now() >= o.nextTry) Flush(slot);
 }
 
-void SendLog(uint8_t slot, const std::wstring& text, uint8_t bracketsType) {
+void SendLog(uint8_t slot, const std::wstring& text, uint8_t bracketsType, const std::wstring& consoleId = L"ROOT") {
     std::vector<uint8_t> b;
     W::AppU8(b, kOpLog);
     W::AppU8(b, bracketsType);
+    W::AppWStr(b, consoleId);
     W::AppWStr(b, text);
     Enqueue(slot, std::move(b));
 }
 
-void SendBusy(uint8_t slot, bool busy) {
+void BroadcastLog(const std::wstring& text, uint8_t bracketsType, const std::wstring& consoleId) {
+    auto* s = SessionIf(coop::net::Role::Host);
+    if (!s || !s->connected()) return;
+    for (int slot = 1; slot < kMaxPeers; ++slot) {
+        if (s->IsSlotConnected(slot)) SendLog(static_cast<uint8_t>(slot), text, bracketsType, consoleId);
+    }
+    if (void* local = SC::LocalTerminal()) {
+        std::wstring localId = SC::PanelName(SC::ReadUsed(local));
+        if (localId.empty()) localId = L"ROOT";
+        if (localId == consoleId) SC::CallWriteToLog(local, text, bracketsType);
+    }
+}
+
+void SendBusy(uint8_t slot, bool busy, const std::wstring& consoleId = L"ROOT") {
     std::vector<uint8_t> b;
     W::AppU8(b, kOpBusy);
     W::AppU8(b, busy ? 1 : 0);
+    W::AppWStr(b, consoleId);
     Enqueue(slot, std::move(b));
+}
+
+void BroadcastBusy(bool busy, const std::wstring& consoleId) {
+    auto* s = SessionIf(coop::net::Role::Host);
+    if (!s || !s->connected()) return;
+    for (int slot = 1; slot < kMaxPeers; ++slot) {
+        if (s->IsSlotConnected(slot)) SendBusy(static_cast<uint8_t>(slot), busy, consoleId);
+    }
 }
 
 // A line the host will not run is answered as the game answers one it cannot take or run: its echo,
@@ -240,20 +283,26 @@ void ClientOnBlob(const std::vector<uint8_t>& blob) {
     uint8_t op = 0;
     if (!W::RdU8(blob, o, op)) return;
     void* term = SC::LocalTerminal();
+    std::wstring localId = term ? SC::PanelName(SC::ReadUsed(term)) : std::wstring();
+    if (localId.empty()) localId = L"ROOT";
     if (op == kOpLog) {
         uint8_t type = 0;
-        std::wstring text;
-        if (!W::RdU8(blob, o, type) || !W::RdWStr(blob, o, text) || text.size() > kMaxLogChars) {
+        std::wstring cid, text;
+        if (!W::RdU8(blob, o, type) || !W::RdWStr(blob, o, cid) || !W::RdWStr(blob, o, text) || text.size() > kMaxLogChars) {
             UE_LOGW("sat_console: a malformed line from the host -- dropped");
             return;
         }
+        // Only apply lines for the console panel we are currently viewing (or ROOT fallback).
+        if (!cid.empty() && cid != localId) return;
         if (!term || !SC::CallWriteToLog(term, text, type))
             UE_LOGW("sat_console: a line from the host found no terminal here -- dropped");
         return;
     }
     if (op == kOpBusy) {
         uint8_t busy = 0;
-        if (!W::RdU8(blob, o, busy)) return;
+        std::wstring cid;
+        if (!W::RdU8(blob, o, busy) || !W::RdWStr(blob, o, cid)) return;
+        if (!cid.empty() && cid != localId) return;
         g_mirrorBusy = busy != 0;
         if (term && (g_mirrorBusy || !g_localHolds)) SC::WriteProcessing(term, g_mirrorBusy);
         return;
@@ -447,8 +496,9 @@ void HostOnBlob(uint8_t slot, const std::vector<uint8_t>& blob) {
         return;
     }
     if (spawns) t->nextSpawnOk = now + kSpawnEvery;
-    UE_LOGI("sat_console: HOST runs '%ls' for slot %u (dish %d)", Printable(line).c_str(),
-            static_cast<unsigned>(slot), dish);
+    t->consoleId = used.empty() ? L"ROOT" : used;
+    UE_LOGI("sat_console: HOST runs '%ls' for slot %u (dish %d console=%ls)", Printable(line).c_str(),
+            static_cast<unsigned>(slot), dish, t->consoleId.c_str());
     if (!SC::RunCommand(t->pin.Raw(), line)) {
         AnswerRefused(slot, line, kErrLine);
         return;
@@ -462,7 +512,7 @@ void HostAfterBody(Terminal& t) {
     bool busy = false;
     if (t.slot < 0 || !SC::ReadProcessing(t.pin.Raw(), busy) || busy == t.busySent) return;
     t.busySent = busy;
-    SendBusy(static_cast<uint8_t>(t.slot), busy);
+    BroadcastBusy(busy, t.consoleId.empty() ? L"ROOT" : t.consoleId);
 }
 
 sg::Verdict OnWritePre(const sg::Call& c) {
@@ -473,7 +523,7 @@ sg::Verdict OnWritePre(const sg::Call& c) {
     uint8_t type = 0;
     if (!SC::ReadWriteToLogArgs(c.locals, text, type)) return sg::Verdict::Run;
     if (text.size() > kMaxLogChars) text.resize(kMaxLogChars);
-    SendLog(static_cast<uint8_t>(t->slot), text, type);
+    BroadcastLog(text, type, t->consoleId.empty() ? L"ROOT" : t->consoleId);
     ++g_counts.linesReturned;
     return sg::Verdict::Run;
 }
@@ -486,6 +536,41 @@ void OnBodyPost(const sg::Call& c) {
     }
 }
 
+// RAW-619: ignore updName begin/end overlaps caused by remote mainPlayer_C puppets.
+sg::Verdict OnUpdNameOverlapPre(const sg::Call& c) {
+    if (!c.function || !c.locals) return sg::Verdict::Run;
+    static int32_t s_offOther = -1;
+    static void* s_lastFn = nullptr;
+    if (c.function != s_lastFn) {
+        s_lastFn = c.function;
+        s_offOther = ue_wrap::reflection::FindParamOffset(c.function, L"OtherActor");
+    }
+    if (s_offOther < 0) return sg::Verdict::Run;
+    void* other = *reinterpret_cast<void* const*>(c.locals + s_offOther);
+    void* local = coop::players::Registry::Get().Local();
+    if (other && local && other != local) {
+        return sg::Verdict::Cancel;
+    }
+    return sg::Verdict::Run;
+}
+
+void BroadcastAlert(const char* text, bool ringAlarm) {
+    auto* s = SessionIf(coop::net::Role::Host);
+    if (!s || !s->connected()) return;
+    coop::net::ConsoleAlertPayload p{};
+    p.ringAlarm = ringAlarm ? 1 : 0;
+    const size_t n = text ? std::strlen(text) : 0;
+    const size_t len = n < sizeof(p.text) - 1 ? n : sizeof(p.text) - 1;
+    if (len) std::memcpy(p.text, text, len);
+    p.len = static_cast<uint8_t>(len);
+    s->SendReliable(ReliableKind::ConsoleAlert, &p, sizeof(p));
+}
+
+void OnAlertServerPost(const sg::Call&) { BroadcastAlert("<r>ALERT: Server down!</>", true); }
+void OnAlertDishPost(const sg::Call&)   { BroadcastAlert("<r>ALERT: Satellite dish broken!</>", true); }
+void OnAlertTowerPost(const sg::Call&)  { BroadcastAlert("<r>ALERT: Radio tower offline!</>", true); }
+void OnAlertSatPost(const sg::Call&)    { BroadcastAlert("<r>ALERT: Server alert!</>", true); }
+
 // The three watches stand or fall together: a line refused on a client whose answers no watch would send
 // back would vanish.
 void EnsureWatched() {
@@ -494,6 +579,12 @@ void EnsureWatched() {
     const bool enter = sg::WatchName(kRowEnterCommand, kTagEnter, OnEnterPre, OnBodyPost);
     const bool graph = sg::WatchName(kRowUbergraph, kTagGraph, nullptr, OnBodyPost);
     const bool write = sg::WatchName(kRowWriteToLog, kTagWrite, OnWritePre, nullptr);
+    sg::WatchName(kRowUpdNameBegin, kTagUpdBegin, &OnUpdNameOverlapPre, nullptr);
+    sg::WatchName(kRowUpdNameEnd,   kTagUpdEnd,   &OnUpdNameOverlapPre, nullptr);
+    sg::WatchName(kRowAlertServer,  kTagAlSrv,    nullptr, &OnAlertServerPost);
+    sg::WatchName(kRowAlertDish,    kTagAlDish,   nullptr, &OnAlertDishPost);
+    sg::WatchName(kRowAlertTower,   kTagAlTwr,    nullptr, &OnAlertTowerPost);
+    sg::WatchName(kRowAlertSat,     kTagAlSat,    nullptr, &OnAlertSatPost);
     if (enter && graph && write) return;
     if (enter) sg::UnwatchName(kRowEnterCommand, kTagEnter, OnEnterPre, OnBodyPost);
     if (graph) sg::UnwatchName(kRowUbergraph, kTagGraph, nullptr, OnBodyPost);
@@ -575,6 +666,50 @@ void OnPeerGone(uint8_t slot) {
 void OnWorldChange() {
     if (!GT::IsGameThread()) return;
     while (!g_terms.empty()) DiscardAt(g_terms.size() - 1);
+}
+
+void OnConsoleAlert(const coop::net::ConsoleAlertPayload& p) {
+    if (!GT::IsGameThread()) return;
+    char buf[sizeof(p.text) + 1]{};
+    const size_t n = p.len < sizeof(p.text) ? p.len : sizeof(p.text) - 1;
+    std::memcpy(buf, p.text, n);
+    std::wstring line;
+    line.reserve(n);
+    for (size_t i = 0; i < n; ++i)
+        line.push_back(static_cast<wchar_t>(static_cast<unsigned char>(buf[i])));
+    if (void* term = SC::LocalTerminal(); term && !line.empty()) {
+        SC::CallWriteToLog(term, line, 0);
+    }
+    if (p.ringAlarm) {
+        void* desk = ue_wrap::console_desk::Instance();
+        if (desk) {
+            static int32_t s_offRoot = -1;
+            static int32_t s_offSrvDown = -1;
+            static void* s_playFn = nullptr;
+            if (s_offRoot < 0)
+                s_offRoot = ue_wrap::reflection::FindPropertyOffset(ue_wrap::reflection::ClassOf(desk), L"rootConsole");
+            if (s_offRoot >= 0) {
+                void* root = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(desk) + s_offRoot);
+                if (root && ue_wrap::reflection::IsLive(root)) {
+                    if (s_offSrvDown < 0)
+                        s_offSrvDown = ue_wrap::reflection::FindPropertyOffset(ue_wrap::reflection::ClassOf(root), L"serverDown");
+                    if (s_offSrvDown >= 0) {
+                        void* snd = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(root) + s_offSrvDown);
+                        if (snd && ue_wrap::reflection::IsLive(snd)) {
+                            if (!s_playFn)
+                                s_playFn = ue_wrap::reflection::FindFunction(ue_wrap::reflection::ClassOf(snd), L"Play");
+                            if (s_playFn) {
+                                ue_wrap::ParamFrame f(s_playFn);
+                                if (f.valid() && f.Set<float>(L"StartTime", 0.0f))
+                                    ue_wrap::Call(snd, f);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    UE_LOGI("sat_console: alert received '%s' alarm=%u", buf, static_cast<unsigned>(p.ringAlarm));
 }
 
 void OnDisconnect() {

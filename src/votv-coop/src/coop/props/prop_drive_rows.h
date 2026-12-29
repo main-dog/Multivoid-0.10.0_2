@@ -36,6 +36,10 @@ struct Driven {
     uint64_t              openMs      = 0;   // when the row opened: the host's rows count their sendTimeMs from here
     uint64_t              lastMoveMs  = 0;
     uint64_t              nextProbeMs = 0;   // 0 = every tick; set while resting
+    // Anti-gravity only. Piles are released bottom first after the last body has fallen.
+    uint64_t              landingMs = 0;
+    ue_wrap::FVector      landingAnchor{};
+    uint64_t              anchoredMs = 0;
 
     // A client row (syncer != 0): the last pose the host admitted from the syncer, when, and whether
     // the row's turn in Tick published it yet. The host never reads the actor for such a row.

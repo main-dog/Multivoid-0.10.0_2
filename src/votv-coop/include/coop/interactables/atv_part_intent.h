@@ -22,7 +22,7 @@ struct AtvPartIntentPayload;
 
 namespace coop::atv_part_intent {
 
-// Idempotent: caches `session` and registers the four script-gate watches on ATV_C, once.
+// Idempotent: caches `session` and registers the part and service watches on ATV_C, once.
 void Install(coop::net::Session* session);
 
 // HOST: a client's AtvPartIntent (router: event_dispatch_atv_part.cpp). Game thread.

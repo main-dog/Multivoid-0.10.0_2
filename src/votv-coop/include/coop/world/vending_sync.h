@@ -21,6 +21,7 @@
 namespace coop::net {
 class Session;
 struct AmbientFixtureStatePayload;
+struct EconomyIntentPayload;
 }  // namespace coop::net
 
 namespace coop::vending_sync {
@@ -35,6 +36,9 @@ void Tick();
 void OnState(const coop::net::AmbientFixtureStatePayload& p);
 // HOST: a client's PropIgniteIntent of verb 10 or 11. False when the verb is not this lane's.
 bool TakeIntent(int senderSlot, const uint8_t* bytes, uint16_t len);
+// HOST: a client's EconomyIntent(kVendingHandCoin) for a hotbar hand-view coin.
+void OnHandCoinIntent(coop::net::Session& session, const coop::net::EconomyIntentPayload& payload,
+                      uint8_t senderSlot);
 void QueueConnectBroadcastForSlot(int slot);
 void OnDisconnect();
 

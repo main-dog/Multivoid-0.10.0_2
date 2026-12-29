@@ -66,6 +66,9 @@ constexpr int   kStallWarpPackets = 5;      // 250 ms on the drive lane, 1 s on 
 // logs: a parked author reports 0, a coasting one a few cm/s, a driven one hundreds.
 constexpr float kRestLinCmS  = 5.f;
 constexpr float kRestAngDegS = 5.f;
+// A wheel resting against an obstacle can move sideways 5-8 cm between
+// solves. Keep the tighter vertical tolerance so suspension drop is visible.
+constexpr float kRestPlanarCm = 10.f;
 // How many times a resting mirror is re-placed before admitting the pose lane cannot hold it:
 // three distinguishes settled from cannot-settle-here, and past that the difference is under
 // the vehicle, where saying so beats teleporting forever.
@@ -184,7 +187,7 @@ void ApplyCorrection(AtvEntry& e, const coop::net::AtvStatePayload& p, bool snap
         // update), do not write the authority's velocity onto a body still in the wrong place; that
         // accelerates the error. Logged after the teleport succeeds; an instrument reporting an
         // action it did not take is worse than none.
-        if (!A::TeleportRig(e.actor, wirePos, wireRot)) return;
+        if (!A::PlaceRig(e.actor, wirePos, wireRot, p.rigValid ? p.rig : nullptr)) return;
         LogWire("WARP", e, dist, wireLin, cur, wirePos);
         WriteMirrorVelocity(e.actor, wireLin, wireAng, linAtRest);
         ++g_warps;
@@ -197,12 +200,13 @@ void ApplyCorrection(AtvEntry& e, const coop::net::AtvStatePayload& p, bool snap
     if (linAtRest && angAtRest) {
         e.stallPackets = 0;
         e.lastErrCm    = -1.f;
-        if (dist <= kCorrDeadbandCm) return;  // in band and nobody moving it: touch nothing. The episode counter is not cleared here, since landing in band is the expected result of a re-place
+        if (std::fabs(err.Z) <= kCorrDeadbandCm &&
+            err.X*err.X + err.Y*err.Y <= kRestPlanarCm*kRestPlanarCm) return;
         if (now - e.lastRestPlaceMs > kRestEpisodeMs) e.restReplaces = 0;  // a new episode
         if (e.restReplaces >= kRestMaxReplaces) return;   // already said our piece, below
         ++e.restReplaces;
         e.lastRestPlaceMs = now;
-        if (!A::TeleportRig(e.actor, wirePos, wireRot)) return;
+        if (!A::PlaceRig(e.actor, wirePos, wireRot, p.rigValid ? p.rig : nullptr)) return;
         ++g_restPlaces;
         // No velocity write after the teleport. The two cut paths write one immediately after the
         // teleport, so the rig was never once put down and left to rest, and fell-back-because-the-
@@ -228,9 +232,12 @@ void ApplyCorrection(AtvEntry& e, const coop::net::AtvStatePayload& p, bool snap
     }
     if (!linAtRest) e.restReplaces = 0;   // the episode ended because the author moved
 
-    // Is the correction working? Count packets where the error stayed outside the deadband and
-    // refused to shrink; past the limit, cut instead of nudging.
-    if (dist <= kCorrDeadbandCm) {
+    // During a reversal the solver can lag by one packet. Continue correcting
+    // velocity, but do not count that phase difference as a stalled rig.
+    const float speed = Len(wireLin);
+    const float packetTravel = speed * 0.05f;
+    const float stallBand = kCorrDeadbandCm + (packetTravel < 25.f ? packetTravel : 25.f);
+    if (dist <= stallBand) {
         e.stallPackets = 0;
     } else if (e.lastErrCm >= 0.f && dist >= e.lastErrCm * kStallShrinkFrac) {
         ++e.stallPackets;
@@ -238,10 +245,10 @@ void ApplyCorrection(AtvEntry& e, const coop::net::AtvStatePayload& p, bool snap
         e.stallPackets = 0;
     }
     e.lastErrCm = dist;
-    if (e.stallPackets >= kStallWarpPackets) {
+    if (e.stallPackets >= (speed > 100.f ? 2 * kStallWarpPackets : kStallWarpPackets)) {
         e.stallPackets = 0;
         e.lastErrCm = -1.f;
-        if (!A::TeleportRig(e.actor, wirePos, wireRot)) return;
+        if (!A::PlaceRig(e.actor, wirePos, wireRot, p.rigValid ? p.rig : nullptr)) return;
         LogWire("CUT", e, dist, wireLin, cur, wirePos);
         WriteMirrorVelocity(e.actor, wireLin, wireAng, linAtRest);
         ++g_stallWarps;

@@ -37,6 +37,24 @@ inline constexpr uint32_t kCueLockerHead = 138;
 inline constexpr uint32_t kCueMeatRain = 139;
 inline constexpr uint32_t kCueLockerCorpse = 140;
 inline constexpr uint32_t kCueMidasUfo = 141;
+inline constexpr uint32_t kCueFridge = 142;
+inline constexpr uint32_t kCueFridgeQuiet = 143;
+inline constexpr uint32_t kCueFogClock = 144; // signed Time offset, duration, phase
+inline constexpr uint32_t kCueBlackFogClock = 145;
+inline constexpr uint32_t kCueBasement = 146; // damaged mask, water level, layout tag
+inline constexpr uint32_t kCueRadioShip = 147; // x=visible, y=used, distinct from the Day-13 tower
+inline constexpr uint32_t kCuePumpkins = 148; // x=host tally, y=completed
+inline constexpr uint32_t kCueLiftCloak = 149; // x=Forward on the level ship's cloak animation
+
+// Current world only, ordered by the nine fixed pipe locations. Never retain these pointers.
+struct Basement {
+    void* pipes[9]{};
+    void* water = nullptr;
+    unsigned mask = 0, layout = 0;
+    float level = 0;
+};
+bool ReadBasement(Basement& out);
+bool SetWaterLevel(void* water, float level);
 
 // The host's watches, registered once; every install tick.
 void Install(coop::net::Session* session);

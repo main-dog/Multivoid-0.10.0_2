@@ -6,6 +6,8 @@
 #include "coop/world/obelisk_copy.h"
 #include "coop/world/signal_spawn_copy.h"
 #include "coop/world/world_actor_sync.h"
+#include "coop/world/event_prop.h"
+#include "poolwalker_pose.h"
 
 #include "world_actor_detail.h"  // co-located private header (src tree, not include/)
 
@@ -93,6 +95,9 @@ void RevealOnMove(coop::element::WorldActor* el) {
 // The save actors among the mirrored classes: a joiner whose save holds one has loaded its own, so the host's
 // announce of the same actor adopts that one as the copy; a second beside it would be a duplicate.
 bool IsSaveActorClass(const std::wstring& cls) {
+    if (cls == L"dreamer_dreambase_C" || cls == L"snowman_C") return true;
+    if (cls == L"ufoDropper_body_C" || cls == L"ufoDropper_car_C" || cls == L"ufoDropper_tank_C" ||
+        cls == L"ufoDropper_pig_C" || cls == L"firetank_C") return true;
     return cls == L"obelisk_C" || cls == L"holeBottom_C" || cls == L"saltpile_C" || cls == L"soltomiaCleaning_C" ||
            cls == L"decal_skeletonBlood_C" || cls == L"hexpillar_C" || cls == L"ominousBunny_C" ||
            // the Erie drag forms implement the save interface (`ignoresave` false: class, rep and transform), so a joiner's load made one
@@ -437,6 +442,10 @@ void TickClientWorldActors() {
                                    snap.elementId, snap.x, snap.y, snap.z);
                 continue;
             }
+            if (snap.elementId == poolwalker_pose::kPlacement) {
+                poolwalker_pose::Apply(snap);
+                continue;
+            }
             coop::element::WorldActor* el = WaMirrors().Get(snap.elementId);
             if (!el || !el->IsMirror()) {  // not materialized yet (connect gap) / defensive
                 if (trace) UE_LOGW("[WA-TRACE client-apply] eid=%u SKIP %s", snap.elementId,
@@ -444,6 +453,8 @@ void TickClientWorldActors() {
                 continue;
             }
             el->SetTargetPose(snap);
+            if (el->GetTypeName() == "snowman_C")
+                coop::event_prop::ApplySnow(el->LiveActor(), snap.auxTargetEid);
             if (trace) UE_LOGI("[WA-TRACE client-apply] eid=%u wire=(%.0f,%.0f,%.0f) yaw=%.1f aux=%.1f -> SetTargetPose",
                                snap.elementId, snap.x, snap.y, snap.z, snap.yaw, snap.auxYaw);
         }

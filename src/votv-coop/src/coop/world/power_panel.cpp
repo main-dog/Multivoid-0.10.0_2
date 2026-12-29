@@ -106,8 +106,10 @@ uint8_t g_leverSlot = kNoSlot;    // and whose lever made them
 uint8_t g_takingFor = 0;          // the slot whose press the host's lever is running, 0 for its own
 struct Waiting { PowerPanelPayload p; uint64_t arrivedMs; };
 struct PageAuth { uint32_t terminal = EL::kInvalidId; uint64_t untilMs = 0; };
+struct ClickTerm { uint32_t terminal = EL::kInvalidId; uint64_t untilMs = 0; };
 std::deque<Waiting> g_waiting[coop::net::kMaxPeers];
 PageAuth g_pageAuth[coop::net::kMaxPeers][5]{};
+ClickTerm g_pageClickTerm[5]{};  // CLIENT: remembers click-time terminal across 1.5-25 s Delay (RAW-375)
 coop::net::IntentBucket g_rate[coop::net::kMaxPeers];
 uint8_t g_owed = 0;
 uint64_t g_pressesTaken = 0, g_pressesRefused = 0;
@@ -194,6 +196,8 @@ bool HasPageAuth(uint8_t slot, uint8_t bits, uint32_t terminal, bool consume) {
 }
 
 void HostTakePageStart(coop::net::Session* s, const PowerPanelPayload& p, uint8_t sender) {
+    if (sender == 0 || sender >= coop::net::kMaxPeers) return;
+    if (!TakeToken(sender)) return;
     const uint8_t bits = static_cast<uint8_t>(p.bits & kMaskBits);
     if (!bits || (bits & (bits - 1)) != 0 || p.terminal == coop::net::kPowerPanelTerminalUnnamed) return;
     void* panel = PC::EnsureResolved() ? PC::Panel() : nullptr;
@@ -407,6 +411,7 @@ void ClientSendPageClickToken(coop::net::Session* s, int bit) {
         const EL::ElementId eid = EL::Registry::Get().EidForActor(term);
         p.terminal = eid == EL::kInvalidId ? coop::net::kPowerPanelTerminalUnnamed : eid;
     }
+    g_pageClickTerm[bit] = ClickTerm{p.terminal, NowMs() + kPageAuthTtlMs};
     s->SendReliableToSlot(0, coop::net::ReliableKind::PowerControlState, &p, sizeof(p));
     UE_LOGI("power_panel: local page click started breaker 0x%02X -- reach token sent to host (#432)", p.bits);
 }
@@ -478,11 +483,26 @@ sg::Verdict OnSeamPre(const sg::Call& call) {
     p.leverSlot = kNoSlot;
     p.terminal = EL::kInvalidId;
     if (page) {
-        // The page is worked through the laptop or a portable PC; the host measures the presser against it.
-        void* term = ue_wrap::laptop::TerminalInUse();
-        if (term && ue_wrap::portable_pc::IsPortablePc(term)) {
-            const EL::ElementId eid = EL::Registry::Get().EidForActor(term);
-            p.terminal = eid == EL::kInvalidId ? coop::net::kPowerPanelTerminalUnnamed : eid;
+        // RAW-375: prefer the terminal captured at click time across the 1.5-25 s Delay.
+        uint32_t savedTerm = EL::kInvalidId;
+        const uint64_t now = NowMs();
+        if ((delta & (delta - 1)) == 0) {
+            for (int b = 0; b < 5; ++b) {
+                if ((delta & (1u << b)) && g_pageClickTerm[b].untilMs >= now) {
+                    savedTerm = g_pageClickTerm[b].terminal;
+                    g_pageClickTerm[b] = ClickTerm{};
+                    break;
+                }
+            }
+        }
+        if (savedTerm != EL::kInvalidId) {
+            p.terminal = savedTerm;
+        } else {
+            void* term = ue_wrap::laptop::TerminalInUse();
+            if (term && ue_wrap::portable_pc::IsPortablePc(term)) {
+                const EL::ElementId eid = EL::Registry::Get().EidForActor(term);
+                p.terminal = eid == EL::kInvalidId ? coop::net::kPowerPanelTerminalUnnamed : eid;
+            }
         }
     }
     p.seq = ++g_seq;
@@ -644,6 +664,7 @@ void OnDisconnect() {
         g_rate[slot].Reset();
     }
     g_pageFace = -1;
+    for (auto& ct : g_pageClickTerm) ct = ClickTerm{};
     g_owed = 0;
     g_pressesSent = g_canonicalsApplied = g_refusedBlackouts = g_refusedLockouts = 0;
     g_pressesTaken = g_pressesRefused = 0;

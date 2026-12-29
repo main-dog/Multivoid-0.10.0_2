@@ -5,8 +5,8 @@
 // frame. None of that is a verb a lane watches, so the host's props moved and every client's copy stood still.
 // While the event is in flight (its trigger actor in the game's active-event registry) the host reads the trigger's
 // `comps` list and claims, for the drive, the lifted props nearest to any player (the host's and each client's),
-// up to what the channel's rows can carry, and lets each go when its gravity returns; the drive then ends by its own
-// rest rule. When the trigger is gone, each lifted prop that was never streamed and moved is handed to the drive
+// up to the drive limit. After the trigger ends, supporting objects are released first as the stack settles.
+// When the trigger is gone, each lifted prop that was never streamed and moved is handed to the drive
 // once, nearest first and paced, so its copy ends where the host's does. The event itself is never replayed on a
 // client: its shuffle is random and its first act breaks a generator. Host only; a client reads nothing.
 

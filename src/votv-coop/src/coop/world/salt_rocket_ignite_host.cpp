@@ -74,9 +74,11 @@ coop::net::Served Judge(coop::net::Session& s, uint8_t slot, const detail::Item&
         return Refused(slot, Refusal::SenderDead);
     // A puppet that exists but has no pose yet (NoBody) is a Reach refusal: its place cannot be measured.
     if (!EL::IntentTarget::ForClientIntent(s, slot, detail::kReachUU).Authorize(rocket)) return Refused(slot, Refusal::Reach);
-    const bool lighter = coop::hand_history::HeldWithin(slot, L"prop_lighter_C", detail::kToolWindowMs, it.recvMs);
+    const bool lighter = coop::hand_history::HeldWithin(slot, L"prop_lighter_C", detail::kToolWindowMs, it.recvMs,
+                                                      coop::hand_history::Match::IncludeDerived);
     const bool torch = p.verb == 1 &&
-                       coop::hand_history::HeldWithin(slot, L"prop_torch_C", detail::kToolWindowMs, it.recvMs);
+                       coop::hand_history::HeldWithin(slot, L"prop_torch_C", detail::kToolWindowMs, it.recvMs,
+                                                      coop::hand_history::Match::IncludeDerived);
     if (!lighter && !torch) {
         if (coop::hand_item::HandStateOwed(slot)) {
             ++detail::MutCounters().waited;

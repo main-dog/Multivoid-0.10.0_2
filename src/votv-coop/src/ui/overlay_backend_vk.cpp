@@ -676,7 +676,7 @@ uint32_t Uploads() { return g_uploads; }
 const BackendOps& Ops() {
     static const BackendOps ops = {
         &Capture, &Abandon, &InitRenderer, &NewFrame, &EnsureTarget, &Render, &InvalidateDeviceObjects,
-        nullptr, nullptr, &CreateTextureFromImageFile, &DestroyTexture, "Vulkan", &TextureRef};
+        nullptr, nullptr, &CreateTextureFromImageFile, &DestroyTexture, "Vulkan", &TextureRef, &FramebufferExtent};
     return ops;
 }
 

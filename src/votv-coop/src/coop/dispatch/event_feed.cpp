@@ -16,6 +16,13 @@
 #include "coop/config/config.h"  // ResolveFlag, ReadEnv
 #include "coop/element/registry.h"           // kInvalidId, for the drill
 #include "coop/props/prop_element_tracker.h"  // GetPropElementIdForActor, for the drill
+#include "coop/props/prop_verb_sync.h"        // B16: unified prop verb intent/state dispatch
+#include "coop/world/building_sync.h"         // B17.1
+#include "coop/items/link_sync.h"             // B17.2
+#include "coop/world/content_sync.h"          // B17.3
+#include "coop/world/bury_sync.h"             // B17.4
+#include "coop/world/shot_sync.h"             // B17.5
+#include "coop/props/rc_control_sync.h"       // B17.6
 #include "coop/session/world_load_episode.h"  // NoteReconcileBegin and Complete at the bracket edges
 #include "ue_wrap/actors/prop.h"             // IsKeyedInteractable, GetInteractableKeyString
 #include "ue_wrap/engine/engine.h"           // DestroyActor (drill)
@@ -25,6 +32,10 @@
 #include "coop/session/join_progress.h"
 #include "coop/element/mirror_defer.h"  // deferred hide, armed at Begin and revealed at the lift
 #include "coop/net/session.h"
+#include <unordered_map>
+#include "coop/net/net_stats.h"
+#include "coop/config/config.h"
+#include "coop/config/config_registry.h"
 #include "coop/element/bind_wait.h"  // Pump: the replay of the messages held for a bind that has since taken
 #include "coop/session/subsystems.h"
 #include "coop/creatures/npc_adoption.h"
@@ -95,7 +106,7 @@ void InstallLeaveLineSubscriber() {
 }
 
 // The messages the drain handed to a handler, per sender slot and kind (DrainedFrom).
-coop::roster_ledger::PerSlotState<std::array<uint32_t, 256>> g_drained;
+coop::roster_ledger::PerSlotState<std::unordered_map<uint16_t, uint32_t>> g_drained;
 
 }  // namespace
 
@@ -161,6 +172,17 @@ void Update(net::Session& session, void* localPlayer) {
         // Departure is a ledger row transition (OnSlotReplaced_LeaveLine above): a falling
         // IsSlotReady cannot express a slot refilled between two ticks.
         if (slotReady) {
+            static const bool probe = config::ResolveFlag(config_registry::rows::kind_width_drill);
+            static bool sent = false;
+            if (probe && !sent && session.IsSlotWorldReady(slot)) {
+                sent = true;
+                for (uint16_t id : {255, 256}) {
+                    const auto before = net::net_stats::ReliableSent(id);
+                    const bool ok = session.SendReliableToSlot(slot, static_cast<net::ReliableKind>(id), nullptr, 0);
+                    UE_LOGI("kind-width: slot=%d kind=%u sent=%d delta=%u", slot, unsigned(id), int(ok),
+                            net::net_stats::ReliableSent(id) - before);
+                }
+            }
             coop::player_handshake::MaybeSendJoinToSlot(
                 session, slot, joinPayload, joinPayloadBuilt);
         }
@@ -178,7 +200,7 @@ void Update(net::Session& session, void* localPlayer) {
         // The previous message may have bound a prop: its held messages run before this one.
         coop::element::bind_wait::Pump();
         if (msg.senderPeerSlot >= 0 && msg.senderPeerSlot < net::kMaxPeers)
-            ++g_drained[msg.senderPeerSlot][static_cast<uint8_t>(msg.kind)];
+            ++g_drained[msg.senderPeerSlot][static_cast<uint16_t>(msg.kind)];
         switch (msg.kind) {
         case net::ReliableKind::Join: {
             coop::player_handshake::HandleJoinMessage(session, msg);
@@ -465,6 +487,95 @@ void Update(net::Session& session, void* localPlayer) {
             coop::player_handshake::HandleNickColorChange(session, msg);
             break;
         }
+        case net::ReliableKind::NickChange: {
+            // Live mid-session nickname update (RAW-620); paced on the host as the skin.
+            coop::player_handshake::HandleNickChange(session, msg);
+            break;
+        }
+        case net::ReliableKind::PropVerbIntent: {
+            if (msg.payloadLen == sizeof(net::PropVerbIntentPayload)) {
+                net::PropVerbIntentPayload p{};
+                std::memcpy(&p, msg.payload, sizeof(p));
+                coop::prop_verb_sync::OnIntent(msg.senderPeerSlot, p);
+            }
+            break;
+        }
+        case net::ReliableKind::PropVerbState: {
+            if (msg.payloadLen == sizeof(net::PropVerbStatePayload) && msg.senderPeerSlot == 0) {
+                net::PropVerbStatePayload p{};
+                std::memcpy(&p, msg.payload, sizeof(p));
+                coop::prop_verb_sync::OnState(p);
+            }
+            break;
+        }
+        case net::ReliableKind::BuildingIntent: {
+            if (msg.payloadLen == sizeof(net::BuildingIntentPayload)) {
+                net::BuildingIntentPayload p{};
+                std::memcpy(&p, msg.payload, sizeof(p));
+                coop::building_sync::OnIntent(msg.senderPeerSlot, p);
+            }
+            break;
+        }
+        case net::ReliableKind::BuildingState: {
+            if (msg.payloadLen == sizeof(net::BuildingStatePayload) && msg.senderPeerSlot == 0) {
+                net::BuildingStatePayload p{};
+                std::memcpy(&p, msg.payload, sizeof(p));
+                coop::building_sync::OnState(p);
+            }
+            break;
+        }
+        case net::ReliableKind::LinkSyncIntent: {
+            if (msg.payloadLen == sizeof(net::LinkSyncIntentPayload)) {
+                net::LinkSyncIntentPayload p{};
+                std::memcpy(&p, msg.payload, sizeof(p));
+                coop::link_sync::OnIntent(msg.senderPeerSlot, p);
+            }
+            break;
+        }
+        case net::ReliableKind::LinkSyncState: {
+            if (msg.payloadLen == sizeof(net::LinkSyncStatePayload) && msg.senderPeerSlot == 0) {
+                net::LinkSyncStatePayload p{};
+                std::memcpy(&p, msg.payload, sizeof(p));
+                coop::link_sync::OnState(p);
+            }
+            break;
+        }
+        case net::ReliableKind::ContentSyncIntent: {
+            if (msg.payloadLen == sizeof(net::ContentSyncIntentPayload)) {
+                net::ContentSyncIntentPayload p{};
+                std::memcpy(&p, msg.payload, sizeof(p));
+                coop::content_sync::OnIntent(msg.senderPeerSlot, p);
+            }
+            break;
+        }
+        case net::ReliableKind::ContentSyncState: {
+            if (msg.payloadLen == sizeof(net::ContentSyncStatePayload) && msg.senderPeerSlot == 0) {
+                net::ContentSyncStatePayload p{};
+                std::memcpy(&p, msg.payload, sizeof(p));
+                coop::content_sync::OnState(p);
+            }
+            break;
+        }
+        case net::ReliableKind::WorldActionIntent: {
+            if (msg.payloadLen == sizeof(net::WorldActionIntentPayload)) {
+                net::WorldActionIntentPayload p{};
+                std::memcpy(&p, msg.payload, sizeof(p));
+                if (p.domain == coop::bury_sync::kDomainId) coop::bury_sync::OnIntent(msg.senderPeerSlot, p);
+                else if (p.domain == coop::shot_sync::kDomainId) coop::shot_sync::OnIntent(msg.senderPeerSlot, p);
+                else if (p.domain == coop::rc_control_sync::kDomainId) coop::rc_control_sync::OnIntent(msg.senderPeerSlot, p);
+            }
+            break;
+        }
+        case net::ReliableKind::WorldActionState: {
+            if (msg.payloadLen == sizeof(net::WorldActionStatePayload) && msg.senderPeerSlot == 0) {
+                net::WorldActionStatePayload p{};
+                std::memcpy(&p, msg.payload, sizeof(p));
+                if (p.domain == coop::bury_sync::kDomainId) coop::bury_sync::OnState(p);
+                else if (p.domain == coop::shot_sync::kDomainId) coop::shot_sync::OnState(p);
+                else if (p.domain == coop::rc_control_sync::kDomainId) coop::rc_control_sync::OnState(p);
+            }
+            break;
+        }
         case net::ReliableKind::HandItem: {
             // The hotbar hand-item display state; the host re-sends a change at the lane's pace
             // (PayOwed pays what is owed) and TickMirrors applies.
@@ -501,7 +612,10 @@ void Update(net::Session& session, void* localPlayer) {
 }
 
 uint32_t DrainedFrom(int slot, net::ReliableKind kind) {
-    return (slot >= 0 && slot < net::kMaxPeers) ? g_drained[slot][static_cast<uint8_t>(kind)] : 0;
+    if (slot < 0 || slot >= net::kMaxPeers) return 0;
+    const auto& counts = g_drained[slot];
+    const auto it = counts.find(static_cast<uint16_t>(kind));
+    return it == counts.end() ? 0 : it->second;
 }
 
 }  // namespace coop::event_feed

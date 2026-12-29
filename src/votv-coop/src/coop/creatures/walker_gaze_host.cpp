@@ -9,6 +9,7 @@
 #include "coop/net/net_clock.h"
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
+#include "coop/player/players_registry.h"
 #include "coop/net/wire_key_util.h"
 
 #include "ue_wrap/actors/prop.h"
@@ -45,8 +46,8 @@ UE_FACT_FN(kRowRendered, "walker_gaze_host", L"SkeletalMeshComponent", L"WasRece
 // The host holds up to five walkers.
 constexpr size_t kMaxWalkers = 8;
 
-// One walker hunted by a client: its key (a message names it so), its target, and the level each slot last sent (a bit a slot).
-// Only the target's bit is ever set, and a change of target clears them all.
+// One active walker: its key (a message names it so), its target, and the level each slot last sent (a bit a slot).
+// Viewers keep their independent bits until they look away, leave or the hunt ends.
 struct Entry {
     void*              actor;
     int32_t            index;
@@ -137,8 +138,18 @@ void Remove(Entry* e) {
     Rearm();
 }
 
-// Answer a gaze read of the walker `walker` with its target's level, if a client hunts it; any other read is left as the game
-// made it. `result` is the native's return slot, a one-byte bool.
+bool Locate(void* actor, ue_wrap::FVector& out);
+
+bool InReach(void* walker, uint8_t slot) {
+    if (coop::players::Registry::Get().LifeOf(slot) != coop::players::PuppetLife::Alive) return false;
+    void* body = WT::ClientBody(slot);
+    ue_wrap::FVector from{}, to{};
+    if (!body || !Locate(body, from) || !Locate(walker, to)) return false;
+    const float dx = from.X - to.X, dy = from.Y - to.Y, dz = from.Z - to.Z;
+    return dx * dx + dy * dy + dz * dz <= kWalkerGazeReachCm * kWalkerGazeReachCm;
+}
+
+// Answer a gaze read of the walker `walker`: freeze when the host camera OR any client within reach sees it (B11.8, RAW-098).
 void Answer(void* walker) {
     Entry* e = Find(walker);
     void*  result = UH::CurrentResult();
@@ -147,7 +158,17 @@ void Answer(void* walker) {
         Remove(e);  // an entry that outlived its actor
         return;
     }
-    *static_cast<uint8_t*>(result) = ((e->seen >> e->target) & 1u) ? 1 : 0;
+    const bool hostSees = (*static_cast<uint8_t*>(result) != 0);
+    // A camera can stay aimed at the walker across a death or teleport.
+    // Disregard stale bits while their viewers are absent or out of range.
+    if (!hostSees && e->seen) {
+        for (uint8_t slot = 1; slot < coop::players::kMaxPeers; ++slot) {
+            if ((e->seen & (1u << slot)) && InReach(walker, slot)) {
+                *static_cast<uint8_t*>(result) = 1;
+                break;
+            }
+        }
+    }
     g_answered.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -179,7 +200,7 @@ void Disarm() {
     g_armed = false;
 }
 
-// Armed while a client hunts a held walker and the graph is pinned.
+// Armed while an active walker is held and its graph is pinned.
 void Rearm() {
     // The mannequin drill's red: the host never answers the walker's gaze reads with its target's, so they stay the host's own
     // and the drill's stop step must FAIL.
@@ -259,27 +280,23 @@ Entry* Make(void* walker) {
     return &e;
 }
 
-// The hunt changed or ended. A client's target makes (or keeps) the walker's entry with every level cleared; any other target,
-// the host's or none, and a walker that ended, drop it. `walker` may be dying: it is compared and never read through here.
+// The hunt changed or ended. Keep tracked entries across target changes (including host=0) so any
+// nearby client's gaze continues to freeze the mannequin; remove only when the walker ends.
 void OnTargetChanged(void* walker, uint8_t slot) {
     FlushAllLevels();
     Entry* e = Find(walker);
-    // An entry is the walker of its index and serial, not of its address: one whose actor ended and whose address a new walker
-    // took is dropped, so the new walker is made afresh with its own key, index and serial.
     if (e && !Alive(*e)) {
         Remove(e);
         e = nullptr;
     }
-    const bool client = slot != WT::kNoTarget && slot != 0 && slot < coop::players::kMaxPeers;
-    if (!client) {
+    if (slot == WT::kNoTarget) {
         if (e) Remove(e);
         return;
     }
     if (!e) e = Make(walker);
     if (!e) return;
     e->target = slot;
-    e->seen = 0;
-    UE_LOGI("walker_gaze_host: walker %p is hunted by client slot %d -- its gaze reads answer with that slot's level", walker,
+    UE_LOGI("walker_gaze_host: walker %p is hunted by slot %d (multi-player gaze freeze active)", walker,
             static_cast<int>(slot));
     Rearm();
 }
@@ -342,7 +359,7 @@ void Install(coop::net::Session& session) {
 }
 
 void OnSeen(const coop::net::WalkerSeenPayload& p, uint8_t senderSlot) {
-    if (p.seen > 1) return Refuse(kBadFlag, senderSlot);
+    if (senderSlot >= coop::players::kMaxPeers || p.seen > 1) return Refuse(kBadFlag, senderSlot);
     Entry* e = nullptr;
     for (size_t i = 0; i < g_count; ++i)
         if (SameKey(g_entries[i].key, p.key)) {
@@ -350,19 +367,21 @@ void OnSeen(const coop::net::WalkerSeenPayload& p, uint8_t senderSlot) {
             break;
         }
     if (!e || !Alive(*e)) return Refuse(kUnknownKey, senderSlot);
-    if (e->target != senderSlot) return Refuse(kNotTarget, senderSlot);
+    // B11.8 (RAW-098): any living client within reach may freeze the mannequin by looking at it.
     // The walker was found by its key in this module's own table (fed by the target module's changes), so no lookup is reflected.
     // A word that repeats the level held costs this one compare: the reach is read, from the sender's body and the walker, only
     // for a word that changes the level, one read of the sender's distance each.
     const uint32_t bit = 1u << senderSlot;
     const bool     was = (e->seen & bit) != 0;
     if (was == (p.seen != 0)) return;
-    ue_wrap::FVector from{}, to{};
-    void* const      body = WT::ClientBody(senderSlot);
-    if (!body || !Locate(body, from) || !Locate(e->actor, to)) return Refuse(kTooFar, senderSlot);
-    const float dx = from.X - to.X, dy = from.Y - to.Y, dz = from.Z - to.Z;
-    if (std::sqrt(dx * dx + dy * dy + dz * dz) > kWalkerGazeReachCm) return Refuse(kTooFar, senderSlot);
-    e->seen = p.seen ? (e->seen | bit) : (e->seen & ~bit);
+    // A viewer leaving the area must still be able to clear its own bit.
+    if (!p.seen) {
+        e->seen &= ~bit;
+        LogLevel(senderSlot, false, p.key);
+        return;
+    }
+    if (!InReach(e->actor, senderSlot)) return Refuse(kTooFar, senderSlot);
+    e->seen |= bit;
     LogLevel(senderSlot, p.seen != 0, p.key);
 }
 

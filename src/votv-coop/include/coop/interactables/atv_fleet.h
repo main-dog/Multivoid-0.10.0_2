@@ -4,8 +4,8 @@
 // `net.second_atv_players` (5 by default; 0 turns this off) and the world holds one ATV_C, the host
 // spawns a second beside the first: at the first of eight spots around it that a line from the ATV
 // reaches unblocked, that has ground under it and clear room around it. The spawn is an ordinary runtime ATV, announced
-// to the clients on the ATV spawn lane (coop/interactables/atv_sync), and it stays in the host's
-// save, so a later session finds two and spawns none. Host only.
+// to the clients on the ATV spawn lane. Only this actor answers ignoreSave=true.
+// A missing save filter disables spawning. A second ATV already in the save is untouched.
 
 #pragma once
 

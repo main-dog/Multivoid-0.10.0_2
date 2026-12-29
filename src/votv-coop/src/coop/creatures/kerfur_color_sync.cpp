@@ -7,6 +7,7 @@
 #include "coop/net/session.h"
 #include "coop/player/players_registry.h"
 #include "coop/player/remote_player.h"
+#include "ue_wrap/core/cached_obj_ref.h"
 #include "ue_wrap/core/call.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/object_index.h"
@@ -51,26 +52,27 @@ constexpr float kReachCm = 800.f;     // the picker stays open while its player 
 struct Painted {
     const wchar_t* cls;
     const wchar_t* paint;
-    void* resolved;
+    ue_wrap::CachedObjRef resolved;
 };
 Painted g_classes[] = {
-    {L"prop_kerfurOmega_col_C", L"setColor", nullptr},
-    {L"kerfurOmega_col_C", L"SetStyle", nullptr},
-    {L"p_kerfus_col_C", L"upd", nullptr},
+    {L"prop_kerfurOmega_col_C", L"setColor", {}},
+    {L"kerfurOmega_col_C", L"SetStyle", {}},
+    {L"p_kerfus_col_C", L"upd", {}},
 };
 
 uint64_t Now() { return ::GetTickCount64(); }
 
-// Once a second until all three are found; a class, once loaded, lives for the process.
+// Once a second when any class is missing or unloaded (B11.4 / Фаза 6.3).
 void ResolveClasses() {
-    static bool all = false;
     static uint64_t next = 0;
-    if (all || Now() < next) return;
+    bool allAlive = true;
+    for (const Painted& p : g_classes) allAlive = allAlive && p.resolved.Alive();
+    if (allAlive || Now() < next) return;
     next = Now() + 1000;
-    all = true;
     for (Painted& p : g_classes) {
-        if (!p.resolved) p.resolved = OI::ClassByName(p.cls);
-        all = all && p.resolved;
+        if (!p.resolved.Alive()) {
+            if (void* c = OI::ClassByName(p.cls)) p.resolved.Set(c);
+        }
     }
 }
 
@@ -78,7 +80,7 @@ const Painted* PaintedOf(void* actor) {
     void* const cls = actor ? R::ClassOf(actor) : nullptr;
     if (!cls) return nullptr;
     for (const Painted& p : g_classes)
-        if (p.resolved && cls == p.resolved) return &p;
+        if (p.resolved.Get() == cls) return &p;
     return nullptr;
 }
 
@@ -135,6 +137,8 @@ std::unordered_map<uint32_t, Parked> g_parked;
 uint64_t g_applied = 0, g_asked = 0;
 
 bool Apply(const N::KerfurColorPayload& p) {
+    for (int i = 0; i < 3; ++i)
+        if (!std::isfinite(p.hsv[i])) return true;  // drop corrupt wire colour
     void* const actor = ActorOf(p.eid);
     const Painted* const k = PaintedOf(actor);
     const int32_t off = k ? R::FindPropertyOffset(R::ClassOf(actor), L"hsv") : -1;
@@ -273,8 +277,13 @@ void OnIntent(int senderSlot, const coop::net::KerfurColorIntentPayload& p) {
     void* const fn = R::FindDispatchFunctionCached(R::ClassOf(actor), L"intComs_applyColor");
     if (!fn) return Refuse(senderSlot, "its class takes no picked colour", actor, p.eid);
     if (!InReach(senderSlot, actor)) return Refuse(senderSlot, "out of the sender's reach", actor, p.eid);
+    float clamped[3];
+    for (int i = 0; i < 3; ++i) {
+        if (!std::isfinite(p.color[i])) return Refuse(senderSlot, "non-finite colour", actor, p.eid);
+        clamped[i] = p.color[i] < 0.f ? 0.f : (p.color[i] > 1.f ? 1.f : p.color[i]);
+    }
     ue_wrap::ParamFrame f(fn);
-    const bool ran = f.valid() && f.SetRaw(L"color", p.color, sizeof(p.color)) && ue_wrap::Call(actor, f);
+    const bool ran = f.valid() && f.SetRaw(L"color", clamped, sizeof(clamped)) && ue_wrap::Call(actor, f);
     if (!ran) return Refuse(senderSlot, "the host's apply did not run", actor, p.eid);
     ++g_intentsRun;
     UE_LOGI("kerfur_color_sync: slot %d's pick (%.2f,%.2f,%.2f) applied on the host's eid=%u", senderSlot, p.color[0],
@@ -286,9 +295,10 @@ void SendJoin(int slot) {
     ResolveClasses();
     int sent = 0;
     for (const Painted& k : g_classes) {
-        if (!k.resolved) continue;
+        void* clsObj = k.resolved.Get();
+        if (!clsObj) continue;
         std::vector<void*> all;
-        OI::ForEachInstance(k.resolved, [](void* ctx, void* obj, int32_t) {
+        OI::ForEachInstance(clsObj, [](void* ctx, void* obj, int32_t) {
             if (obj && R::IsLive(obj) && !R::NameStartsWith(R::NameOf(obj), L"Default__"))
                 static_cast<std::vector<void*>*>(ctx)->push_back(obj);
         }, &all);

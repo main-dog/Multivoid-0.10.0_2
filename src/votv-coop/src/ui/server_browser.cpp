@@ -17,6 +17,7 @@
 #include "coop/session/session_manager.h"
 #include "coop/config/config.h"   // local-only ini persistence for the name + last direct address
 #include "ui/scale.h"
+#include "ui/server_browser_filter.h"
 #include "ui/link_format.h"      // LobbyLinkLabel -- the Link column's word
 #include "ue_wrap/core/log.h"
 
@@ -161,6 +162,15 @@ void Render() {
         ImGui::SameLine(0.0f, S(24.0f));
         if (ui::menu_sfx::Button("Refresh")) sm::Refresh();
 
+        // RAW-391: server browser filters persisted in multivoid.ini.
+        bool hideIncompat = coop::config::ResolveFlag(coop::config_registry::rows::browser_hide_incompatible);
+        bool hideLocked   = coop::config::ResolveFlag(coop::config_registry::rows::browser_hide_locked);
+        if (ImGui::Checkbox("Hide incompatible", &hideIncompat))
+            coop::config::SetValue(coop::config_registry::rows::browser_hide_incompatible, hideIncompat ? "1" : "0");
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Hide locked", &hideLocked))
+            coop::config::SetValue(coop::config_registry::rows::browser_hide_locked, hideLocked ? "1" : "0");
+
         // Direct-connect row (rung 0 -- works even with the master down).
         ImGui::TextDisabled("Direct connect:");
         ImGui::SameLine();
@@ -186,6 +196,7 @@ void Render() {
         const std::string ownLobby = sm::OwnLobbyId();
 
         // Server table (MTA column model; "Age" replaces MTA's pre-listed ping).
+        int hiddenCount = 0;
         const float footer = ImGui::GetFrameHeightWithSpacing() * 2.2f;
         const ImGuiTableFlags tflags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
                                        ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable |
@@ -205,6 +216,14 @@ void Render() {
             for (int i = 0; i < static_cast<int>(g_rows.size()); ++i) {
                 const Row& r = g_rows[i];
                 const bool isOwn = !ownLobby.empty() && r.lobbyId == ownLobby;
+                const bool rowGameMismatch = (!r.game.empty() && r.game != sm::GameTarget()) ||
+                                             coop::game_build::DiffersFromOurs(r.gameBuild);
+                const bool rowVerMismatch = rowGameMismatch ||
+                    (r.proto > 0 && r.proto != static_cast<int>(coop::net::kProtocolVersion));
+                if (!isOwn && ui::server_browser_filter::ShouldHideRow(rowVerMismatch, r.locked, hideIncompat, hideLocked)) {
+                    ++hiddenCount;
+                    continue;
+                }
                 ImGui::TableNextRow();
                 ImGui::PushID(i);
 
@@ -282,6 +301,10 @@ void Render() {
         ImGui::SameLine(0.0f, S(18.0f));
         const std::string status = sm::Status();
         ImGui::TextColored(ImVec4(0.55f, 0.85f, 1.00f, 1.0f), "%s", status.c_str());
+        if (hiddenCount > 0) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("(%d hidden)", hiddenCount);
+        }
 
         // Host-action result (set by the Host-Game flow). Green = listed, amber =
         // hosting but master unreachable (unlisted), red = hard failure. Empty until
@@ -289,6 +312,11 @@ void Render() {
         const std::string hostStatus = sm::HostStatus();
         if (!hostStatus.empty()) {
             const bool failed = hostStatus.rfind("Host failed", 0) == 0;
+            static std::string sLastLoggedFailed;
+            if (failed && hostStatus != sLastLoggedFailed) {
+                sLastLoggedFailed = hostStatus;
+                UE_LOGI("server_browser: rendered host warning '%s'", hostStatus.c_str());
+            }
             const bool unlisted = hostStatus.find("not listed") != std::string::npos ||
                                   hostStatus.find("NOT listed") != std::string::npos;
             const ImVec4 col = failed   ? ImVec4(1.00f, 0.45f, 0.40f, 1.0f)

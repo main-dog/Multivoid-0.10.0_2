@@ -28,7 +28,7 @@ namespace R = ue_wrap::reflection;
 
 constexpr size_t kRows = 8;
 
-// A copy that hunts this client: the walker's key (the word names it so), the copy, and the level the host holds from this
+// A copy with an active hunt: the walker's key (the word names it so), the copy, and the level the host holds from this
 // client (-1 none yet, so the first judgment is sent whatever it is).
 struct Hunted {
     bool               used = false;
@@ -75,9 +75,8 @@ bool Send(const coop::net::WireKey& key, bool seen) {
     return true;
 }
 
-// The state client's word: a copy was applied (with the slot its walker hunts) or ended. A copy that hunts this client gets a
-// row, with nothing told yet; any other target drops the row and sends nothing, the host having cleared its level. A copy's end
-// sends nothing either: a copy ends because the host's walker ended, and the host drops that walker's levels at its end.
+// Every viewer reports their own camera while the walker pursues anyone.
+// The host retains the levels across target changes and forgets them at hunt end.
 void OnHunt(const coop::net::WireKey& key, void* copy, uint8_t target, bool ended) {
     Hunted*       r = Find(key);
     const uint8_t me = PL::Registry::Get().LocalPeerId();
@@ -85,7 +84,7 @@ void OnHunt(const coop::net::WireKey& key, void* copy, uint8_t target, bool ende
         if (r) Drop(*r);
         return;
     }
-    if (target == 0xFF || me >= PL::kMaxPeers || target != me) {
+    if (target == 0xFF || me >= PL::kMaxPeers) {
         if (r) Drop(*r);
         return;
     }
@@ -98,7 +97,7 @@ void OnHunt(const coop::net::WireKey& key, void* copy, uint8_t target, bool ende
         if (!r) {
             if (!g_fullSaid) {
                 g_fullSaid = true;
-                UE_LOGW("walker_gaze: %zu copies hunt this player -- another is not judged (said once)", kRows);
+                UE_LOGW("walker_gaze: %zu active walker copies -- another is not judged (said once)", kRows);
             }
             return;
         }
@@ -128,10 +127,7 @@ void Install(coop::net::Session& session) {
 
 void Tick() {
     if (g_count == 0) return;
-    // The walker's own read: the controller of player 0 and the mesh's bounds, as its tick reads them. The Blueprint's test has
-    // no range term, so a copy is judged at any distance (the walker keeps moving toward its target past its acquire range, and
-    // a target that backs away while still looking at it must not unfreeze it). The controller is held across frames and read
-    // again only when it is gone or the world changed.
+    // Report each active copy. The host checks the sender's distance.
     void* controller = g_controller.Get();
     for (Hunted& r : g_rows) {
         if (!r.used) continue;

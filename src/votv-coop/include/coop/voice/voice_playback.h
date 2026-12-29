@@ -18,6 +18,7 @@
 #include "coop/config/config_registry.h"
 #include "coop/net/protocol.h"
 #include "coop/player/players_registry.h"  // kMaxPeers
+#include "coop/voice/voice_spatial.h"
 
 #include <atomic>
 #include <cstdint>
@@ -25,10 +26,6 @@
 #include <vector>
 
 namespace coop::voice {
-
-// The vertical fade scales with the range: 3200 cm of fade at the 4800 cm default (SVC's 32-block
-// fade over its 48-block range).
-constexpr float kVerticalFadeRatio = 3200.0f / 4800.0f;
 
 // The row's default range, read where it lives.
 inline float DefaultRangeCm() {
@@ -77,6 +74,9 @@ public:
     void SetSlotVolume(int slot, float v);
     float SlotVolume(int slot) const;
 
+    // Diagnostic read-only helper for B14 drill.
+    void DebugLastGains(int slot, bool& outPosValid, float& outGainL, float& outGainR) const;
+
     static std::vector<std::string> EnumerateDevices();
 
 private:
@@ -105,6 +105,8 @@ private:
         // a torn read across components misplaces one 10 ms block, inaudible).
         std::atomic<float> posX{0}, posY{0}, posZ{0};
         std::atomic<bool> posValid{false};
+        std::atomic<float> lastGainL{0.0f};
+        std::atomic<float> lastGainR{0.0f};
 
         std::atomic<float> volume{1.0f};
     };

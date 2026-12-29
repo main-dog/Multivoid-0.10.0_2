@@ -3,6 +3,8 @@
 #include "coop/player/sleep_sync.h"
 
 #include "coop/comms/chat_feed.h"
+#include "coop/config/config.h"
+#include "coop/config/config_registry.h"
 #include "coop/net/latest_wins.h"
 #include "coop/net/net_clock.h"
 #include "coop/net/session.h"
@@ -43,7 +45,8 @@ void*          g_gmInst = nullptr;        // the gamemode the polled state belon
 // relayed it.
 SleepPeerState g_state[coop::net::kMaxPeers] = {};
 WireKey        g_bed[coop::net::kMaxPeers] = {};
-bool           g_hostSleeping = false;    // the host: its isSleep as last published. A client: the host's last flag.
+bool           g_hostSleeping = false;    // the host: its isSleep as polled. A client: the host's last flag.
+bool           g_sentHostAsleep = false;  // the host: the effective asleep flag last broadcast (honours net.sleep_all).
 // A client: the state last sent to the host.
 SleepPeerState g_sentState = SleepPeerState::Awake;
 WireKey        g_sentBed{};
@@ -130,7 +133,7 @@ void SendPeerRest(coop::net::Session* s, int toSlot, int slot, int exceptSlot = 
 void SendHostAsleep(coop::net::Session* s, int toSlot) {
     SleepStatePayload p{};
     p.op = static_cast<uint8_t>(SleepOp::HostAsleep);
-    p.state = g_hostSleeping ? 1 : 0;
+    p.state = g_sentHostAsleep ? 1 : 0;
     if (toSlot < 0) s->SendReliable(coop::net::ReliableKind::SleepState, &p, sizeof(p));
     else s->SendReliableToSlot(toSlot, coop::net::ReliableKind::SleepState, &p, sizeof(p));
 }
@@ -239,6 +242,10 @@ void Tick() {
         // tables still follow it, and a joiner is sent them (QueueConnectBroadcastForSlot).
         if (sleeping != g_hostSleeping) {
             g_hostSleeping = sleeping;
+        }
+        const bool effectiveHostAsleep = g_hostSleeping && WorldSleepSpeedupAllowed();
+        if (effectiveHostAsleep != g_sentHostAsleep) {
+            g_sentHostAsleep = effectiveHostAsleep;
             if (s->connected()) SendHostAsleep(s, -1);
         }
         if (!HoldsRest(0, g_localState, g_localBed)) {
@@ -356,6 +363,22 @@ bool HostAsleepNow() {
     return SLP::IsSleeping();
 }
 
+bool AllOccupiedAsleep() {
+    auto* s = g_session.load(std::memory_order_acquire);
+    if (!s || !s->running()) return false;
+    if (g_state[0] == SleepPeerState::Awake) return false;
+    for (int slot = 1; slot < static_cast<int>(coop::net::kMaxPeers); ++slot) {
+        if (!s->IsSlotWorldReady(slot)) continue;
+        if (g_state[slot] == SleepPeerState::Awake) return false;
+    }
+    return true;
+}
+
+bool WorldSleepSpeedupAllowed() {
+    if (!coop::config::ResolveFlag(coop::config_registry::rows::net_sleep_all)) return true;
+    return AllOccupiedAsleep();
+}
+
 void PayOwed(coop::net::Session& session) {
     if (session.role() != coop::net::Role::Host) return;
     uint64_t now = 0;  // read once, and only when a report is owed
@@ -393,6 +416,7 @@ void OnDisconnect() {
     for (auto& st : g_state) st = SleepPeerState::Awake;
     std::memset(g_bed, 0, sizeof(g_bed));
     g_hostSleeping = false;
+    g_sentHostAsleep = false;
     g_sentState = SleepPeerState::Awake;
     std::memset(&g_sentBed, 0, sizeof(g_sentBed));
 }

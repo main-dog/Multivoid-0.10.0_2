@@ -726,6 +726,79 @@ bool RepaintRemap() {
     return ue_wrap::component_calls::CallParamless(d, fn);
 }
 
+bool RepaintCompMaxLevelLabel() {
+    void* d = Instance();
+    void* w = AtlasWidget();
+    if (!d || !w || g_offCompMaxLevel < 0) return false;
+    const int32_t lvl = *OffPtr<int32_t>(d, g_offCompMaxLevel);
+
+    // Check whether physMods contains byte 3 (Auto Processing module).
+    static int32_t s_offPhysMods = -1;
+    static int32_t s_offBtnCap = -1;
+    static int32_t s_offCompTags = -1;
+    static int32_t s_offTxtCap = -1;
+    static void*   s_setTextFn = nullptr;
+    if (s_offPhysMods < 0 && g_cls) {
+        s_offPhysMods = R::FindPropertyOffset(g_cls, L"physMods");
+        s_offBtnCap = R::FindPropertyOffset(g_cls, L"button_comp_maxLevel");
+    }
+    if (s_offTxtCap < 0) {
+        void* wCls = R::ClassOf(w);
+        if (wCls) s_offTxtCap = R::FindPropertyOffset(wCls, L"text_comp_maxLvl");
+    }
+    bool hasMod3 = false;
+    if (s_offPhysMods >= 0) {
+        const auto* arr = reinterpret_cast<const ue_wrap::field_io::TArrayView*>(
+            reinterpret_cast<const uint8_t*>(d) + s_offPhysMods);
+        if (arr->data && arr->num > 0 && arr->num <= 64) {
+            const auto* bytes = reinterpret_cast<const uint8_t*>(arr->data);
+            for (int32_t i = 0; i < arr->num; ++i)
+                if (bytes[i] == 3) { hasMod3 = true; break; }
+        }
+    }
+    // Update button_comp_maxLevel::ComponentTags[0] ("b/Cap level [N]" or upgrade hint).
+    if (s_offBtnCap >= 0) {
+        void* btn = *OffPtr<void*>(d, s_offBtnCap);
+        if (btn && R::IsLive(btn)) {
+            if (s_offCompTags < 0)
+                s_offCompTags = R::FindPropertyOffset(R::ClassOf(btn), L"ComponentTags");
+            if (s_offCompTags >= 0) {
+                auto* tags = reinterpret_cast<ue_wrap::field_io::TArrayView*>(
+                    reinterpret_cast<uint8_t*>(btn) + s_offCompTags);
+                if (tags->data && tags->num > 0) {
+                    wchar_t buf[64]{};
+                    if (hasMod3)
+                        swprintf_s(buf, L"b/Cap level [%d]", lvl + 1);
+                    else
+                        swprintf_s(buf, L"b/Upgrade \"Auto Processing\" to use");
+                    const ue_wrap::reflection::FName fn = ue_wrap::fname_utils::StringToFName(buf);
+                    if (fn.ComparisonIndex != 0)
+                        reinterpret_cast<ue_wrap::reflection::FName*>(tags->data)[0] = fn;
+                }
+            }
+        }
+    }
+    // Update Widget->text_comp_maxLvl ("[N]" or "NaN").
+    if (s_offTxtCap >= 0) {
+        void* txt = *OffPtr<void*>(w, s_offTxtCap);
+        if (txt && R::IsLive(txt)) {
+            if (!s_setTextFn) s_setTextFn = R::FindFunction(R::ClassOf(txt), L"SetText");
+            if (s_setTextFn) {
+                wchar_t buf[32]{};
+                if (hasMod3) swprintf_s(buf, L"[%d]", lvl + 1);
+                else swprintf_s(buf, L"NaN");
+                alignas(8) uint8_t ft[ue_wrap::ftext_utils::kFTextSize]{};
+                if (ue_wrap::ftext_utils::MintFText(buf, ft)) {
+                    ue_wrap::ParamFrame f(s_setTextFn);
+                    if (f.valid() && f.SetRaw(L"InText", ft, sizeof(ft)))
+                        ue_wrap::Call(txt, f);
+                }
+            }
+        }
+    }
+    return true;
+}
+
 bool PlayScanEffects() {
     void* d = Instance();
     if (!d || !g_spawnDirsFn) return false;

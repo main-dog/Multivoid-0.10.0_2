@@ -4,6 +4,7 @@
 
 #include "coop/comms/peer_action_feed.h"  // the line that names the holder
 #include "coop/net/protocol.h"
+#include "coop/interactables/interactable_sync.h"
 #include "coop/net/session.h"
 #include "coop/player/local_streams.h"    // CurrentHoldGen, LastHeldActor: this peer's own hold
 #include "coop/player/players_registry.h"
@@ -18,6 +19,8 @@
 #include "ue_wrap/core/hot_path_guard.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/reflection.h"
+#include "ue_wrap/core/object_family.h"
+#include "ue_wrap/engine/world_identity.h"
 #include "ue_wrap/engine/engine.h"
 
 #include <array>
@@ -68,11 +71,44 @@ void Notice(int holderSlot, void* localPlayer) {
 
 void Install(coop::net::Session* session) { g_session.store(session, std::memory_order_release); }
 
+// Match local_streams: a child hinge may have a different game Key on each peer.
+static std::wstring HoldKey(void* actor) {
+    if (!actor || !R::IsLive(actor)) return {};
+    if (ue_wrap::swinger::EnsureResolved() && ue_wrap::swinger::IsSwinger(actor))
+        return coop::interactable_sync::ContainerKey(actor);
+    if (!ue_wrap::prop::IsDescendantOfProp(actor) || ue_wrap::prop::IsGarbageClump(actor) ||
+        coop::trash_mirror::WeMade(actor)) return {};
+    return ue_wrap::prop::GetInteractableKeyString(actor);
+}
+
+bool IsNailed(void* actor) {
+    if (!actor || !R::IsLive(actor)) return false;
+    namespace O = ue_wrap::object_index;
+    void* base = O::ClassByName(L"nail_C");
+    if (!base) return false;
+    struct Test { void* actor; void* world; void* base; bool pinned; };
+    Test test{actor,ue_wrap::world_identity::CurrentWorld(),base,false};
+    static O::ClassFamily nails;
+    nails.Visit(base, [](void* ctx,void* nail,int32_t idx) {
+        auto& t = *static_cast<Test*>(ctx);
+        if (t.pinned || !R::IsLiveByIndex(nail,idx) || ue_wrap::world_identity::WorldOf(nail)!=t.world) return;
+        auto bytes = static_cast<const uint8_t*>(nail);
+        auto flag = [&](const wchar_t* name) {
+            int32_t off=-1;
+            uint8_t mask=0;
+            return R::FindBoolProperty(t.base,name,off,mask) && off>=0 && (bytes[off]&mask);
+        };
+        if (!flag(L"nailed") || flag(L"broken")) return;
+        for (auto name : {L"actor_A",L"actor_B"}) {
+            int32_t off=R::FindPropertyOffset(t.base,name);
+            if (off>=0 && *reinterpret_cast<void* const*>(bytes+off)==t.actor) t.pinned=true;
+        }
+    }, &test);
+    return test.pinned;
+}
+
 bool IsArbitrated(void* actor) {
-    if (!actor || !R::IsLive(actor) || !ue_wrap::prop::IsDescendantOfProp(actor)) return false;
-    if (ue_wrap::prop::IsGarbageClump(actor) || coop::trash_mirror::WeMade(actor)) return false;
-    if (ue_wrap::swinger::EnsureResolved() && ue_wrap::swinger::IsSwinger(actor)) return false;
-    const std::wstring key = ue_wrap::prop::GetInteractableKeyString(actor);
+    const std::wstring key = HoldKey(actor);
     return !key.empty() && key != L"None";
 }
 
@@ -80,7 +116,7 @@ bool AdmitLocalGrab(void* localPlayer, void* actor) {
     UE_ASSERT_GAME_THREAD("prop_hold_claim::AdmitLocalGrab");
     if (!g_session.load(std::memory_order_acquire) || !IsArbitrated(actor)) return true;
     const int holder = coop::remote_prop::DrivingSlotOf(actor);
-    if (holder < 0) return true;
+    if (holder < 0 && !IsNailed(actor)) return true;
     ue_wrap::engine::ReleaseMainPlayerGrabIfHolding(localPlayer, actor);
     Notice(holder, localPlayer);
     ++g_localLetGo;
@@ -96,7 +132,7 @@ bool AdmitRemoteHold(int slot, uint16_t holdGen, const coop::net::WireKey& key, 
     if (!IsArbitrated(actor)) return true;
 
     if (s->role() == coop::net::Role::Host) {
-        const int holder = coop::prop_hold::HostHolds(actor) ? 0 : coop::remote_prop::DrivingSlotOf(actor, slot);
+        const int holder = (coop::prop_hold::HostHolds(actor) || IsNailed(actor)) ? 0 : coop::remote_prop::DrivingSlotOf(actor, slot);
         if (holder < 0) return true;
         coop::remote_prop::RefuseHold(slot, holdGen);
         coop::net::PropHoldRefusedPayload p{};
@@ -141,7 +177,7 @@ void OnRefused(const coop::net::PropHoldRefusedPayload& p) {
     void* const local = coop::players::Registry::Get().Local();
     void* const held = coop::local_streams::LastHeldActor();
     const bool current = coop::local_streams::CurrentHoldGen() == p.holdGen && held;
-    if (current && !KeyIs(p.key, ue_wrap::prop::GetInteractableKeyString(held))) {
+    if (current && !KeyIs(p.key, HoldKey(held))) {
         UE_LOGW("prop_hold_claim: refusal of this peer's hold %u names another prop than the one held -- dropped",
                 static_cast<unsigned>(p.holdGen));
         return;

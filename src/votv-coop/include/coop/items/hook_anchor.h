@@ -16,6 +16,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "ue_wrap/actors/hook.h"
 
@@ -91,5 +92,8 @@ void OnPeerLeftSlot(int slot);
 void QueueConnectBroadcastForSlot(int peerSlot);
 
 void OnDisconnect();
+
+// B17.2 (RAW-479, RAW-616): host releases an adopted anchored hook by its minted save key.
+bool HostReleaseAnchoredByKey(const std::wstring& key, uint8_t requesterSlot);
 
 }  // namespace coop::hook_anchor

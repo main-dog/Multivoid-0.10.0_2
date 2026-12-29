@@ -22,6 +22,7 @@
 #include "ue_wrap/core/types.h"         // ue_wrap::FVector / FRotator
 
 #include <cstddef>
+#include <string>
 
 namespace coop::element::quiescence_drain {
 
@@ -106,6 +107,11 @@ void ArmPendingDestroy(const coop::net::PropDestroyPayload& payload);
 // (key-only identity) by a spawn of the same non-empty, non-"None" key. Returns at once on an empty
 // table. Game thread only.
 void RetirePendingDestroyFor(const coop::net::PropSpawnPayload& spawn);
+
+// Retire any pending key-only (eid == 0) deferred destroy matching `key` when a fresh
+// client-authored prop is spawned with that key (e.g. an item unpacked or spilled from a
+// container whose prior world actor was destroyed during the join load tail). Game thread only.
+void RetirePendingDestroyForKey(const std::wstring& key);
 
 // The retire rule on stated inputs, once per session start: which pending destroys a spawn retires.
 // Never touches the live table beyond one call on an empty table. Pure checks, no engine call.

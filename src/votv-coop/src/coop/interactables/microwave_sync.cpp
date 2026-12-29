@@ -14,12 +14,14 @@
 #include "coop/props/prop_key_index.h"
 
 #include "ue_wrap/actors/prop.h"
+#include "ue_wrap/actors/swinger.h"
 #include "ue_wrap/core/cached_obj_ref.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/script_gate.h"
 #include "ue_wrap/devices/appliance.h"
 #include "ue_wrap/devices/microwave.h"
+#include "ue_wrap/engine/world_identity.h"
 #include "ue_wrap/facts/function_row.h"
 
 #include <algorithm>
@@ -41,9 +43,11 @@ using Clock  = std::chrono::steady_clock;
 
 UE_FACT_FN(kRowMwAction, "microwave_sync", L"prop_microwave_C", L"actionOptionIndex", Declared);
 UE_FACT_FN(kRowMwWave, "microwave_sync", L"prop_microwave_C", L"wave", Declared);
+UE_FACT_FN(kRowMwForceOpen, "microwave_sync", L"prop_microwave_C", L"forceOpenDoor", Declared);
 
-constexpr int kTagMwAction = 0x4D574143;  // 'MWAC'
-constexpr int kTagMwWave   = 0x4D575756;  // 'MWWV'
+constexpr int kTagMwAction    = 0x4D574143;  // 'MWAC'
+constexpr int kTagMwWave      = 0x4D575756;  // 'MWWV'
+constexpr int kTagMwForceOpen = 0x4D57464F;  // 'MWFO'
 
 constexpr float    kReachUU             = 400.0f;
 constexpr size_t   kMaxPending          = 8;
@@ -52,9 +56,11 @@ constexpr uint64_t kHostActiveResyncMs  = 500;
 constexpr coop::net::IntentBudget kBudget{4.0f, 4.0f};
 
 std::atomic<coop::net::Session*> g_session{nullptr};
-bool g_actionWatched = false;
-bool g_waveWatched   = false;
-bool g_settled       = false;
+bool g_actionWatched    = false;
+bool g_waveWatched      = false;
+bool g_forceOpenWatched = false;
+bool g_settled          = false;
+uint32_t g_lastWorldGen = 0;
 R::ParamOffset g_actionParam{L"action"};
 
 uint64_t NowMs() {
@@ -184,6 +190,14 @@ void HostPoll(coop::net::Session& s) {
     if (now - g_lastHostPollMs < kHostPollMs) return;
     g_lastHostPollMs = now;
 
+    // Clear tracked state across world/area travel (Фаза 2.2).
+    const uint32_t wgen = ue_wrap::world_identity::Generation();
+    if (g_lastWorldGen != 0 && wgen != g_lastWorldGen) {
+        g_hostTracked.clear();
+        g_clientWants.clear();
+    }
+    g_lastWorldGen = wgen;
+
     MW::ForEachMicrowave([&](void* mw) {
         const std::wstring key = ue_wrap::prop::GetKeyString(mw);
         if (key.empty() || key == L"None" || key.size() > sizeof(coop::net::WireKey::data)) return;
@@ -202,6 +216,8 @@ void HostPoll(coop::net::Session& s) {
             tr.timeMode = st.timeMode;
             tr.lastSentMs = now;
             g_hostTracked[mw] = std::move(tr);
+            // Drive initial interior light on discovery: ON when powered && (active || opened).
+            MW::SetLightVisible(mw, st.cordPowered && (st.active || st.opened));
             coop::net::MicrowaveStatePayload p{};
             FillStatePayload(key, st, false, p);
             s.SendReliable(coop::net::ReliableKind::MicrowaveState, &p, sizeof(p));
@@ -227,7 +243,7 @@ void HostPoll(coop::net::Session& s) {
         s.SendReliable(coop::net::ReliableKind::MicrowaveState, &p, sizeof(p));
         if (edgeActive || edgePower || edgeMode) {
             if (edgeActive || edgePower) {
-                const bool hostLit = st.active && st.cordPowered && !st.opened;
+                const bool hostLit = st.cordPowered && (st.active || st.opened);
                 MW::SetLightVisible(mw, hostLit);
             }
             UE_LOGI("[MICROWAVE] HOST broadcast key='%ls' active=%d powered=%d opened=%d time=%.2f timer=%.1f mode=%d ding=%d",
@@ -249,6 +265,12 @@ void ClientTick() {
         dt = std::clamp(dt, 0.0f, 0.1f);
     }
     g_lastClientTick = now;
+    const uint32_t wgen = ue_wrap::world_identity::Generation();
+    if (g_lastWorldGen != 0 && wgen != g_lastWorldGen) {
+        g_hostTracked.clear();
+        g_clientWants.clear();
+    }
+    g_lastWorldGen = wgen;
     if (g_clientWants.empty()) return;
 
     for (auto& [key, w] : g_clientWants) {
@@ -259,21 +281,36 @@ void ClientTick() {
 
         const bool powered = w.hasFlags ? w.cordPowered : cur.cordPowered;
         const bool opened  = w.hasFlags ? w.opened : cur.opened;
-        const bool lit = w.active && powered && !opened;
-        if (lit && dt > 0.0f) {
+        // Фаза 2.2: interior light ON when powered && (active || opened); hum/spin only when running closed.
+        const bool lit     = powered && (w.active || opened);
+        const bool running = w.active && powered && !opened;
+        if (running && dt > 0.0f) {
             w.time = std::max(0.0f, w.time - dt);
             MW::SpinTurntable(mw, dt * MW::kSpinDegPerSec);
         }
         MW::WriteMirroredFields(mw, w.active, w.time, w.timer, w.timeMode,
                                 w.hasFlags, powered, opened);
 
+        // Drive physical doorObj when local opened state disagrees with host canonical.
+        if (w.hasFlags && cur.opened != opened) {
+            static int32_t s_offDoor = -1;
+            if (s_offDoor < 0) s_offDoor = R::FindPropertyOffset(R::ClassOf(mw), L"doorObj");
+            if (s_offDoor >= 0) {
+                void* doorObj = *reinterpret_cast<void**>(static_cast<uint8_t*>(mw) + s_offDoor);
+                if (doorObj && R::IsLive(doorObj)) {
+                    if (opened) ue_wrap::swinger::CallOpen(doorObj, false);
+                    else        ue_wrap::swinger::CallClose(doorObj);
+                }
+            }
+        }
+
         if (!w.appliedOnce || w.lastLit != lit) {
             MW::SetLightVisible(mw, lit);
-            MW::SetHumActive(mw, lit);
+            MW::SetHumActive(mw, running);
             w.lastLit = lit;
             w.appliedOnce = true;
-            UE_LOGI("[MICROWAVE] CLIENT visual key='%ls' lit=%d (active=%d powered=%d opened=%d time=%.2f mode=%d)",
-                    key.c_str(), lit ? 1 : 0, w.active ? 1 : 0, powered ? 1 : 0, opened ? 1 : 0,
+            UE_LOGI("[MICROWAVE] CLIENT visual key='%ls' lit=%d run=%d (active=%d powered=%d opened=%d time=%.2f mode=%d)",
+                    key.c_str(), lit ? 1 : 0, running ? 1 : 0, w.active ? 1 : 0, powered ? 1 : 0, opened ? 1 : 0,
                     w.time, w.timeMode);
         }
         if (w.dingPending) {
@@ -288,6 +325,7 @@ void ClientTick() {
 void Install(coop::net::Session* session) {
     g_session.store(session, std::memory_order_release);
     if (!g_actionWatched) g_actionWatched = sg::WatchName(kRowMwAction, kTagMwAction, &OnActionPre, nullptr);
+    if (!g_forceOpenWatched) g_forceOpenWatched = sg::WatchName(kRowMwForceOpen, kTagMwForceOpen, &OnWavePre, nullptr);
     if (!g_waveWatched)   g_waveWatched   = sg::WatchName(kRowMwWave, kTagMwWave, &OnWavePre, nullptr);
 }
 

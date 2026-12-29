@@ -13,7 +13,8 @@
 
 namespace coop::floppy_slot_wire {
 
-// head [u8 op][u8 deviceKind]; op 0=claim{[u8 index][slot]}, 1=canonical{[u32 generation][u16 n]{[u8 index][slot]}}
+// head [u8 op][u8 deviceKind]; op 0=claim{[u16 keyLen][keyUtf8][slot]}, 1=canonical{[u32 generation][u16 n]{[u16 keyLen][keyUtf8][slot]}}
+// Devices are addressed by serverbox::DeviceKey (or "laptop") rather than servers[] order (RAW-314).
 // The generation counts the host's changes of the laptop's occupancy (0 for the boxes): the laptop's file quad carries
 // it too, so the two lanes agree which disc an edit belongs to.
 // slot [i32 type][i32 rw][u8 zip][u32 nametypeLen][utf8][u32 jsonLen][utf8][u32 bytesLen][bytes][u16 rows]{[u32 len][utf8]}

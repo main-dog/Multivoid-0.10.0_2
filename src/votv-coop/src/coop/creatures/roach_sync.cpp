@@ -10,11 +10,17 @@
 #include "coop/player/players_registry.h"  // kMaxPeers
 
 #include "ue_wrap/core/call.h"
+#include "ue_wrap/core/asset_load.h"
+#include "ue_wrap/core/cached_obj_ref.h"
+#include "ue_wrap/engine/engine_component.h"
+#include "ue_wrap/actors/vitals.h"
+#include <random>
 #include "ue_wrap/core/game_thread.h"
 #include "ue_wrap/core/log.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/world/world_singleton.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -244,6 +250,8 @@ struct TrackedRoach { void* comp; int32_t idx; Vec3 loc; };
 std::vector<TrackedRoach> g_tracked;
 bool  g_haveApplied = false;
 void* g_trackedMaster = nullptr;  // the master the tracked set belongs to (teardown guard)
+int   g_localCap = -1;            // B11.8 (RAW-407): latched local addRoach cap to avoid thrash rebuilds
+bool  g_capSaid = false;
 
 void RebuildTracked(void* master) {
     g_tracked.clear();
@@ -260,50 +268,112 @@ void RebuildTracked(void* master) {
 void ApplySnapshot(const SnapEntry* entries, int total) {
     void* master = Master();
     if (!master) return;  // no world/master yet; the next snapshot re-delivers
+    if (master != g_trackedMaster) {
+        g_localCap = -1;
+        g_capSaid = false;
+    }
     std::vector<RoachSlot> slots;
     ReadRoaches(master, slots);
+    int curCount = static_cast<int>(slots.size());
 
-    if (static_cast<int>(slots.size()) == total) {
-        // Ordinal drive: k-th local valid slot <- k-th snapshot entry.
-        for (int i = 0; i < total; ++i) {
-            Vec3 cur{};
-            const Vec3 want{entries[i].loc.x, entries[i].loc.y, entries[i].loc.z};
-            if (GetCompLocation(slots[i].comp, cur) &&
-                Dist2(cur, want) > kApplyMoveEpsilon * kApplyMoveEpsilon) {
-                SetCompLocation(slots[i].comp, want);
-            }
-            Vec3 sc{1.f, 1.f, 1.f};
-            if (GetCompScale(slots[i].comp, sc) &&
-                std::fabs(sc.x - entries[i].scale) > kApplyScaleEpsilon) {
-                SetCompScale(slots[i].comp, entries[i].scale);
-            }
-        }
-    } else {
-        // Population rebuild via the game's OWN mutators (array/Count/collision
-        // stay SP-consistent). deleteRoach nulls the slot (no index shift), so
-        // deleting in array order is safe; addRoach appends.
-        for (const auto& s : slots) {
+    // B11.8 (RAW-407, RAW-409): incremental adjust -- preserve existing roaches (and their burger meshes)
+    // instead of wiping and rebuilding on every snapshot, and stop retrying adds past the client's local cap.
+    if (curCount > total) {
+        for (int i = curCount - 1; i >= total; --i) {
             ue_wrap::ParamFrame del(g_delRoachFn);
             if (!del.valid()) break;
-            del.Set<int32_t>(L"IndexToRemove", s.rawIdx);
+            del.Set<int32_t>(L"IndexToRemove", slots[static_cast<size_t>(i)].rawIdx);
             del.Set<bool>(L"crush", false);
             ue_wrap::Call(master, del);
         }
-        for (int i = 0; i < total; ++i) {
-            ue_wrap::ParamFrame add(g_addRoachFn);
-            if (!add.valid()) break;
-            const Vec3 loc{entries[i].loc.x, entries[i].loc.y, entries[i].loc.z};
-            const Vec3 size{entries[i].scale, entries[i].scale, entries[i].scale};
-            add.SetRaw(L"Location", &loc, sizeof(loc));
-            add.SetRaw(L"Size", &size, sizeof(size));
-            add.Set<bool>(L"bypassCheck", true);
-            ue_wrap::Call(master, add);
+        // deleteRoach destroys the component and leaves a null. The native
+        // cleanup runs in the client-gated graph. Mirror its Array_RemoveItem
+        // for nulls only, preserving order, capacity and the game's live count.
+        auto* arr = reinterpret_cast<FArrayRaw*>(static_cast<uint8_t*>(master) + g_offRoaches);
+        if (arr->Data && arr->Num > 0 && arr->Num <= arr->Max) {
+            auto** data = static_cast<void**>(arr->Data);
+            auto** end = std::remove(data, data + arr->Num, nullptr);
+            std::fill(end, data + arr->Num, nullptr);
+            arr->Num = static_cast<int32_t>(end - data);
         }
-        UE_LOGI("roach_sync: client REBUILT population (%zu local -> %d host roaches)",
-                slots.size(), total);
+        g_localCap = -1;
+        g_capSaid = false;
+        ReadRoaches(master, slots);
+        UE_LOGI("roach_sync: client trimmed excess roaches (%d -> %zu, host=%d)", curCount, slots.size(), total);
+    } else if (curCount < total) {
+        if (g_localCap >= 0 && total < g_localCap) {
+            g_localCap = -1;
+            g_capSaid = false;
+        }
+        if (g_localCap < 0 || curCount < g_localCap) {
+            for (int i = curCount; i < total; ++i) {
+                ue_wrap::ParamFrame add(g_addRoachFn);
+                if (!add.valid()) break;
+                const Vec3 loc{entries[i].loc.x, entries[i].loc.y, entries[i].loc.z};
+                const Vec3 size{entries[i].scale, entries[i].scale, entries[i].scale};
+                add.SetRaw(L"Location", &loc, sizeof(loc));
+                add.SetRaw(L"Size", &size, sizeof(size));
+                add.Set<bool>(L"bypassCheck", true);
+                ue_wrap::Call(master, add);
+            }
+            ReadRoaches(master, slots);
+            if (static_cast<int>(slots.size()) < total) {
+                g_localCap = static_cast<int>(slots.size());
+                if (!g_capSaid) {
+                    g_capSaid = true;
+                    UE_LOGI("roach_sync: client local cap reached at %d of %d host roaches -- holding without rebuild",
+                            g_localCap, total);
+                }
+            } else {
+                g_localCap = -1;
+                g_capSaid = false;
+            }
+            UE_LOGI("roach_sync: client added roaches (%d -> %zu, host=%d)", curCount, slots.size(), total);
+        }
+    }
+
+    const int driveN = (std::min)(static_cast<int>(slots.size()), total);
+    for (int i = 0; i < driveN; ++i) {
+        Vec3 cur{};
+        const Vec3 want{entries[i].loc.x, entries[i].loc.y, entries[i].loc.z};
+        if (GetCompLocation(slots[static_cast<size_t>(i)].comp, cur) &&
+            Dist2(cur, want) > kApplyMoveEpsilon * kApplyMoveEpsilon) {
+            SetCompLocation(slots[static_cast<size_t>(i)].comp, want);
+        }
+        Vec3 sc{1.f, 1.f, 1.f};
+        if (GetCompScale(slots[static_cast<size_t>(i)].comp, sc) &&
+            std::fabs(sc.x - entries[i].scale) > kApplyScaleEpsilon) {
+            SetCompScale(slots[static_cast<size_t>(i)].comp, entries[i].scale);
+        }
     }
     RebuildTracked(master);
     g_haveApplied = true;
+}
+
+// summonRoach is host-only because it also spawns and culls. Reproduce
+// just its local hunger roll without touching the shared component list.
+void UpdateHungerMeshes() {
+    if (!g_haveApplied || g_tracked.empty()) return;
+    float food = 0;
+    if (!ue_wrap::vitals::Read(ue_wrap::vitals::Field::Food, &food) || !std::isfinite(food)) return;
+    static ue_wrap::CachedObjRef burger, roach;
+    if (!burger.Get() && food >= 15.f) return;
+    if (!burger.Get()) burger.Set(ue_wrap::asset_load::LoadObjectByPath(L"/Game/meshes/burger/burger.burger"));
+    if (!roach.Get()) roach.Set(ue_wrap::asset_load::LoadObjectByPath(L"/Game/meshes/cockroach/cockroach.cockroach"));
+    auto* b = burger.Get();
+    auto* r = roach.Get();
+    if (!b || !r) return;
+    static std::minstd_rand rng(static_cast<unsigned>(NowMs()));
+    std::bernoulli_distribution normal(std::clamp(food / 15.f, 0.f, 1.f));
+    for (const auto& t : g_tracked) {
+        if (!R::IsLiveByIndex(t.comp, t.idx)) continue;
+        const int off = R::FindPropertyOffset(R::ClassOf(t.comp), L"StaticMesh");
+        if (off < 0) continue;
+        auto* current = *reinterpret_cast<void**>(static_cast<uint8_t*>(t.comp) + off);
+        if (current != b && current != r) continue;
+        auto* wanted = normal(rng) ? r : b;
+        if (current != wanted) ue_wrap::engine::SetStaticMesh(t.comp, wanted);
+    }
 }
 
 // Client 1 Hz: any tracked component that died locally (and not via our own
@@ -362,6 +432,7 @@ void Tick() {
 
     if (s->role() != coop::net::Role::Host) {
         DetectLocalConsumption(s);
+        UpdateHungerMeshes();
         return;
     }
 
@@ -485,6 +556,8 @@ void OnDisconnect() {
     g_tracked.clear();
     g_trackedMaster = nullptr;
     g_haveApplied = false;
+    g_localCap = -1;
+    g_capSaid = false;
     g_session.store(nullptr, std::memory_order_release);
 }
 

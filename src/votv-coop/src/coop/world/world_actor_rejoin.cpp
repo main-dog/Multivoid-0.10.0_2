@@ -26,16 +26,12 @@ namespace P = ue_wrap::profile;
 
 // The allowlisted classes a joiner is NOT sent by this walk. A class belongs here when the joiner already has the instance
 // itself, or when the instance is bound to the one player whose machine runs it, so a second one would be a twin or a haunting.
-// Every class not named is host-made at an event and is not in the joiner's world (it is not in a save, nor placed in the level).
+// Save-backed actors (including the drop saucers and firetank) are enrolled too:
+// OnWorldActorSpawn adopts a nearby unbound save twin of the exact class.
 constexpr const wchar_t* kNotEnrolled[] = {
     // Level actors: every peer's world holds its own, placed by the level, running its own timers or waiting for its own trigger.
     L"skyUfo_C",                 // the sky UFO has no spawner in the capture; its begin play and two timers are the level's
     L"tentacleBallsFollower_C",  // a level trigger (the eventer calls its runTrigger); its pack is the creature lane's
-    // Save actors with no twin adoption (world_actor_mirror adopts only the four named there): a save the joiner loads carries the
-    // actor at the pose of the capture, and a copy beside it would be a second saucer or tank. The first connect's snapshot has
-    // the same limit.
-    L"ufoDropper_body_C", L"ufoDropper_car_C", L"ufoDropper_tank_C", L"ufoDropper_pig_C",  // ufoDropper_C : actor_save_C
-    L"firetank_C",               // implements the save interface itself (getData, loadData; ignoresave is false)
     // Bound to one player.
     L"skyFallingEvent_C",        // attaches to player camera manager 0, flashes that player's screen and punches that player
     // A sandbox spawner whose begin play makes its own child on every peer.

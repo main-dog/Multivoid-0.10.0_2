@@ -4,6 +4,7 @@
 // owns the loop that calls in here; this file owns what happens per slot.
 
 #include "coop/interactables/atv_passenger.h"
+#include "coop/player/chair_seat.h"
 #include "coop/player/puppet_drive.h"
 
 #include "coop/creatures/wisp_grab_hold.h"
@@ -210,6 +211,7 @@ void DriveTick(coop::net::Session& session, bool worldReadyAnnounced) {
     // The remote passengers of an ATV: each puppet sits at its seat on this machine's copy of the rig, after the pose apply
     // above (which placed it in the world from the stream) and so the write this frame renders.
     coop::atv_passenger::TickPuppets();
+    coop::chair_seat::TickPuppets();
 
     // Pose-apply diagnostic emit (once/sec). target = the latest pose received for this slot;
     // puppet = its rendered location AFTER this frame's interp Tick; trail = how far the

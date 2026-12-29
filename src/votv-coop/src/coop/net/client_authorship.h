@@ -55,6 +55,7 @@ constexpr ClientAuthorship AuthorshipOf(ReliableKind k) {
     case ReliableKind::FireflySpawn:
     case ReliableKind::SaveTransferRequest:
     case ReliableKind::ClientWorldReady:
+    case ReliableKind::PileResyncRequest:
     case ReliableKind::TrashPileState:
     case ReliableKind::InventoryPickup:
     case ReliableKind::ChatMessage:
@@ -77,6 +78,7 @@ constexpr ClientAuthorship AuthorshipOf(ReliableKind k) {
     case ReliableKind::NameplateChange:
     case ReliableKind::AlarmState:
     case ReliableKind::NickColorChange:
+    case ReliableKind::NickChange:
     case ReliableKind::HandItem:
     case ReliableKind::PropDropIntent:
     case ReliableKind::RoachConsumed:
@@ -137,6 +139,7 @@ constexpr ClientAuthorship AuthorshipOf(ReliableKind k) {
     case ReliableKind::StatQueryReply:
     case ReliableKind::PointSackRedeem:
     case ReliableKind::CoffeeActionIntent:
+    case ReliableKind::EventPropIntent:
     case ReliableKind::CrematorIntent:
     case ReliableKind::RemoverRequest:
     case ReliableKind::HitIntent:
@@ -171,8 +174,29 @@ constexpr ClientAuthorship AuthorshipOf(ReliableKind k) {
     case ReliableKind::MicrowaveActionIntent:
     case ReliableKind::MinerActionIntent:
     case ReliableKind::AreaTravelIntent:
+    case ReliableKind::ToolUseIntent:
+    case ReliableKind::EconomyIntent:
+    case ReliableKind::DiscBoxState:
+    case ReliableKind::RadarModsState:
+    case ReliableKind::LaptopPartsIntent:
+    case ReliableKind::DeskShortState:
+    case ReliableKind::PowerDeviceIntent:
+    case ReliableKind::KitchenActionIntent:
+    case ReliableKind::CoverIntent:
+    case ReliableKind::ChildBreakIntent:
+    case ReliableKind::CameraSyncIntent:
+    case ReliableKind::PropSwitchIntent:
+    case ReliableKind::WoodchipperFeedIntent:
+    case ReliableKind::GasolineIntent:
+    case ReliableKind::CargoLiftIntent:
+    case ReliableKind::ChairSeatState:
     case ReliableKind::ChipScrapAsk:
     case ReliableKind::KerfurColorIntent:
+    case ReliableKind::PropVerbIntent:
+    case ReliableKind::BuildingIntent:
+    case ReliableKind::LinkSyncIntent:
+    case ReliableKind::ContentSyncIntent:
+    case ReliableKind::WorldActionIntent:
         return ClientAuthorship::Client;
     // The Host row matches MTA's protected element data, which a client may not write: opt-in there
     // (reference/mtasa-blue/Server/mods/deathmatch/logic/CGame.cpp:2743-2755), the only mode here.
@@ -238,7 +262,6 @@ constexpr ClientAuthorship AuthorshipOf(ReliableKind k) {
     case ReliableKind::PropSaveData:
     case ReliableKind::EventCue:
     case ReliableKind::ChatSpeaker:
-    case ReliableKind::PileResyncRequest:
     case ReliableKind::SkySignalCatch:
     case ReliableKind::DeskState:
     case ReliableKind::DishArm:
@@ -281,7 +304,25 @@ constexpr ClientAuthorship AuthorshipOf(ReliableKind k) {
     case ReliableKind::MinerState:
     case ReliableKind::AreaTravelGo:
     case ReliableKind::KerfurColorState:
+    case ReliableKind::ConsoleAlert:
+    case ReliableKind::PosterSyncState:
+    case ReliableKind::LaptopPartsState:
+    case ReliableKind::PowerDeviceState:
+    case ReliableKind::KitchenApplianceState:
+    case ReliableKind::CoverState:
+    case ReliableKind::DoorDamageLeaves:
+    case ReliableKind::ChildBreakState:
+    case ReliableKind::CameraSyncState:
+    case ReliableKind::PropSwitchState:
+    case ReliableKind::GasolineState:
+    case ReliableKind::WorldSpeed:
+    case ReliableKind::CargoLiftState:
     case ReliableKind::OpenContainerGlue:
+    case ReliableKind::PropVerbState:
+    case ReliableKind::BuildingState:
+    case ReliableKind::LinkSyncState:
+    case ReliableKind::ContentSyncState:
+    case ReliableKind::WorldActionState:
         return ClientAuthorship::Host;
     }
     return ClientAuthorship::NotAKind;  // a byte value that names no kind: refused like Host

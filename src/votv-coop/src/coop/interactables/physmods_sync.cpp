@@ -2,6 +2,7 @@
 
 #include "coop/interactables/physmods_sync.h"
 
+#include "coop/interactables/desk_input_sync.h"
 #include "coop/interactables/desk_snd_fx.h"  // ScopedWireApply (the shared desk wire guard)
 #include "coop/element/mirror_manager.h"
 #include "coop/element/prop.h"
@@ -127,6 +128,7 @@ bool AdoptCanonical(const uint8_t bytes[PM::kSlots]) {
     if (!PM::WriteArray(bytes)) return false;
     ++g_adopted;
     PM::CallUpdPhysMods();
+    coop::desk_input_sync::RepaintCompMaxLevelOrDefer();
     return true;
 }
 

@@ -260,7 +260,7 @@ bool Pour(const Payload& p, uint8_t slot, void* chipper, const std::wstring& key
     }
     float add = p.fuel;
     if (!PourCheckOff()) {
-        if (!coop::hand_item::HeldClassIs(slot, kCanClass)) {
+        if (!coop::hand_item::HeldClassIsOrDescendant(slot, kCanClass)) {
             Refuse(kNoCan, slot, key, nullptr);
             Answer(chipper, slot);
             return true;

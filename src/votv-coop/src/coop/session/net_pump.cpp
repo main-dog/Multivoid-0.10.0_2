@@ -2,6 +2,7 @@
 // the reaper, the puppet drive. The sync-module fan-out lists live in coop/session/subsystems.cpp
 // and the outbound pose, held-prop and ragdoll streams in coop/player/local_streams.cpp.
 
+#include "coop/props/prop_drop_intent.h"
 #include "coop/session/net_pump.h"
 #include "net_pump_world_ready_internal.h"  // co-located private header (src tree, not include/)
 
@@ -20,6 +21,7 @@
 #include "coop/dispatch/event_feed.h"
 #include "coop/session/join_beacon.h"
 #include "coop/session/join_progress.h"
+#include "coop/player/hand_item.h"
 #include "coop/player/local_streams.h"
 #include "ui/multiplayer_menu.h"  // MenuTickFn(): the death-flee bypass release condition
 #include "coop/net/fake_link_steps.h"  // Tick, and the joiner's `wr` origin
@@ -638,22 +640,19 @@ void Tick(coop::net::Session& session) {
             }
         } else if (coop::area_travel_sync::ConsumeRecentAreaReturnToMain() ||
                    fromCaves) {
-            // Returning from sl_caves (or joining main with a caves profile): place beside the host
-            // puppet if known, else right outside the cave entrance area_transition_C targeting sl_caves,
-            // else shelter_spot (never warp blindly to KPP or an arbitrary area_transition_C).
+            // The host puppet can still carry the save's KPP pose, or the host may
+            // have moved on while this guest was offline. Prefer the actual exit.
             ue_wrap::FVector dest{};
-            bool placed = false;
-            if (coop::RemotePlayer* hostP = coop::players::Registry::Get().Puppet(0); hostP && hostP->valid()) {
+            ue_wrap::FVector ap{};
+            const bool atExit = coop::area_travel_sync::FindTransitionToCaves(ap);
+            bool placed = atExit;
+            if (atExit) {
+                // Give the capsule room above the ledge before the first physics step.
+                dest = {ap.X + 35.f, ap.Y + 220.f, ap.Z + 125.f};
+            } else if (coop::RemotePlayer* hostP = coop::players::Registry::Get().Puppet(0); hostP && hostP->valid()) {
                 ue_wrap::FVector hp{};
                 if (hostP->TryGetLocation(hp)) {
                     dest = {hp.X + 120.f, hp.Y, hp.Z + 20.f};
-                    placed = true;
-                }
-            }
-            if (!placed) {
-                ue_wrap::FVector ap{};
-                if (coop::area_travel_sync::FindTransitionToCaves(ap)) {
-                    dest = {ap.X, ap.Y + 220.f, ap.Z + 50.f};
                     placed = true;
                 }
             }
@@ -664,8 +663,8 @@ void Tick(coop::net::Session& session) {
                 UE_LOGI("net_pump: CLIENT returned from caves -- no host/cave-exit ref, falling back to %s (%.0f, %.0f, %.0f)",
                         coop::shelter_spot::KindName(t.kind), dest.X, dest.Y, dest.Z);
             } else {
-                UE_LOGI("net_pump: CLIENT returned from caves -- placed near cave exit / host (%.0f, %.0f, %.0f)",
-                        dest.X, dest.Y, dest.Z);
+                UE_LOGI("net_pump: CLIENT returned from caves -- placed near %s (%.0f, %.0f, %.0f)",
+                        atExit ? "cave exit" : "host", dest.X, dest.Y, dest.Z);
             }
             coop::teleport_client::ApplyLocally({dest.X, dest.Y, dest.Z, 0.f, -90.f, 0.f});
         } else {
@@ -688,6 +687,10 @@ void Tick(coop::net::Session& session) {
                 rule, coop::shelter_spot::KindName(t.kind), t.x, t.y, t.z);
         }
     }
+    // The ready announce precedes placement in the same tick. A native overflow
+    // spawns at the owner's feet, so it must run after the teleport above.
+    if (worldUp && !isHost && isConnected && !g_spawnOwed && localNow && g_netLocal.Is(localNow))
+        coop::prop_drop_intent::AfterClientPlacement();
     // The !g_localDeathHandled gate: once the death is handled every local send stops, or the
     // ragdoll sender would keep reading the dead player's pelvis ~100 times a second on the way to
     // the menu. Raw() is validated by the block just above, this tick.
@@ -756,6 +759,7 @@ void Tick(coop::net::Session& session) {
     if (worldUp) {
         coop::puppet_drive::DriveTick(session,
                                       HasAnnouncedWorldReady());
+        coop::hand_item::TickMirrors();
 
         // The receiver-side held-prop driver: the latest PropPose applied (a Key lookup on first
         // arrival, transform writes after); a stream stop over 500 ms is an implicit release.

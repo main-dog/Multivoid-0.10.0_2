@@ -7,6 +7,7 @@
 #include "coop/world/spawn_authority.h"
 
 #include "ue_wrap/core/log.h"
+#include "ue_wrap/core/reflection.h"
 #include "ue_wrap/core/script_gate.h"
 #include "ue_wrap/facts/function_row.h"
 
@@ -27,17 +28,22 @@ UE_FACT_FN(kRowCookingFoodTick, "food_tick_gate", L"prop_cookingFood_C", L"Recei
 UE_FACT_FN(kRowFishTick, "food_tick_gate", L"prop_fish_C", L"ReceiveTick", Declared);
 UE_FACT_FN(kRowDingusTick, "food_tick_gate", L"prop_dingus_C", L"ReceiveTick", Declared);
 UE_FACT_FN(kRowCoffeeCupTick, "food_tick_gate", L"prop_food_coffeeCup_C", L"ReceiveTick", Declared);
+// B16.2 (RAW-440): prop_food_blueBrainCheese_C declares its own ReceiveTick (spawns gore slither).
+// Uses existing AnyClass row from fingerprints_0.10.0_2.inc and filters strictly to that class.
+UE_FACT_FN(kRowAnyTickCheese, "food_tick_gate", nullptr, L"ReceiveTick", AnyClass);
 
 struct RowDef {
     const ue_wrap::facts::Function* row;
     const char* tag;
+    const wchar_t* filterClass;  // optional exact class filter for AnyClass rows
 };
 constexpr RowDef kRows[] = {
-    {&kRowFoodTick,       "food.ReceiveTick"},
-    {&kRowCookingFoodTick, "cookingFood.ReceiveTick"},
-    {&kRowFishTick,       "fish.ReceiveTick"},
-    {&kRowDingusTick,     "dingus.ReceiveTick"},
-    {&kRowCoffeeCupTick,  "coffeeCup.ReceiveTick"},
+    {&kRowFoodTick,        "food.ReceiveTick",            nullptr},
+    {&kRowCookingFoodTick, "cookingFood.ReceiveTick",     nullptr},
+    {&kRowFishTick,        "fish.ReceiveTick",            nullptr},
+    {&kRowDingusTick,      "dingus.ReceiveTick",          nullptr},
+    {&kRowCoffeeCupTick,   "coffeeCup.ReceiveTick",       nullptr},
+    {&kRowAnyTickCheese,   "blueBrainCheese.ReceiveTick", L"prop_food_blueBrainCheese_C"},
 };
 constexpr int kRowCount = static_cast<int>(std::size(kRows));
 constexpr int kTagBase = 0x46540000;   // 'FT', then the row
@@ -65,6 +71,11 @@ SG::Verdict OnRowPre(const SG::Call& call) {
     if (!Refuses(call.object)) return SG::Verdict::Run;
     const int row = call.tag - kTagBase;
     if (row < 0 || row >= kRowCount) return SG::Verdict::Run;
+    if (kRows[row].filterClass) {
+        void* cls = ue_wrap::reflection::ClassOf(call.object);
+        if (!cls || !ue_wrap::reflection::NameEquals(ue_wrap::reflection::NameOf(cls), kRows[row].filterClass))
+            return SG::Verdict::Run;
+    }
     const std::uint64_t n = ++g_refused[row];
     if ((n & (n - 1)) == 0)
         UE_LOGI("food_tick_gate[%s]: refuse %p (call #%llu) -- the host runs the foods", kRows[row].tag, call.object,
@@ -74,6 +85,12 @@ SG::Verdict OnRowPre(const SG::Call& call) {
 
 // The gate skips the post of a cancelled body, so this counts the food ticks that ran against the rule.
 void OnPost(const SG::Call& call) {
+    const int row = call.tag - kTagBase;
+    if (row >= 0 && row < kRowCount && kRows[row].filterClass) {
+        void* cls = ue_wrap::reflection::ClassOf(call.object);
+        if (!cls || !ue_wrap::reflection::NameEquals(ue_wrap::reflection::NameOf(cls), kRows[row].filterClass))
+            return;
+    }
     if (Refuses(call.object)) ++g_ran;
 }
 

@@ -7,6 +7,7 @@
 #include "coop/element/intent_authority.h"
 #include "coop/net/intent_bucket.h"
 #include "coop/net/session.h"
+#include "coop/player/hand_item.h"
 #include "coop/player/players_registry.h"
 #include "coop/player/remote_player.h"
 #include "coop/player/roster_ledger.h"
@@ -117,6 +118,7 @@ coop::net::IntentBucket g_rate[coop::net::kMaxPeers];
 struct Spend { int32_t tower = -1; FK::Kind kind = FK::Kind::Coordinate; uint64_t ms = 0; };
 struct Spends { Spend ring[kSpendsPerSlot]; uint8_t next = 0; };
 coop::roster_ledger::PerSlotState<Spends> g_spends;
+coop::roster_ledger::PerSlotState<uint32_t> g_lastFuseHoldSeq;
 uint64_t g_taken = 0, g_refusedCount = 0, g_refunds = 0, g_queuesFull = 0, g_outOfReach = 0, g_staleSeqs = 0;
 
 // A client's destroy this host applies: a good fuse its sender spent within reach of a tower's fuses is a spend
@@ -253,6 +255,16 @@ Take HostTakeOp(coop::net::Session* s, const Waiting& wt, uint8_t sender) {
     bool spent = false;
     if (needSpend) {
         spent = TakeSpend(sender, kind, p.tower);
+        if (!spent && !coop::hand_item::HandStateOwed(sender)) {
+            const uint32_t hseq = coop::hand_item::MainHoldSeq(sender);
+            if (hseq != 0 && hseq != g_lastFuseHoldSeq[sender] &&
+                (coop::hand_item::HeldClassIs(sender, L"prop_fuse_C") ||
+                 coop::hand_item::LastHeldClassIs(sender, L"prop_fuse_C"))) {
+                g_lastFuseHoldSeq[sender] = hseq;
+                spent = true;
+                UE_LOGI("fuse_tower: slot %u spent hand-held fuse (seq %u) at tower %d", sender, hseq, p.tower);
+            }
+        }
         if (!spent && !waited && !dead) return Take::Wait;
     }
     FK::View st;
@@ -530,6 +542,8 @@ sg::Verdict OnInsertPre(const sg::Call& call) {
         return sg::Verdict::Cancel;
     }
     if (ClaimsFull()) return sg::Verdict::Cancel;
+    if (auto* s = Connected(); s && coop::hand_item::IsLocalHandViewActor(held))
+        coop::hand_item::FlushLocalHandNow(*s, held);
     g_insertTower = call.object;
     g_insertSlot = slot;
     return sg::Verdict::Run;
@@ -696,6 +710,7 @@ void OnPeerLeft(uint8_t slot) {
     if (slot == 0 || slot >= coop::net::kMaxPeers) return;
     g_waiting[slot].clear();
     g_rate[slot].Reset();
+    g_lastFuseHoldSeq[slot] = 0;
 }
 
 uint64_t OpsSent() { return g_sent; }
@@ -733,7 +748,10 @@ void OnDisconnect() {
     g_shortWarned = false;
     for (auto& q : g_waiting) q.clear();
     for (auto& b : g_rate) b.Reset();
-    for (int slot = 0; slot < g_spends.size(); ++slot) g_spends[slot] = Spends{};
+    for (int slot = 0; slot < g_spends.size(); ++slot) {
+        g_spends[slot] = Spends{};
+        g_lastFuseHoldSeq[slot] = 0;
+    }
     g_claims.clear();
     g_seq = g_lastAck = 0;
     g_pullTower = g_insertTower = nullptr;

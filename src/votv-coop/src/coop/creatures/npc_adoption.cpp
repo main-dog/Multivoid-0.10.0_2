@@ -22,6 +22,7 @@
 #include "ue_wrap/core/object_index.h"
 #include "ue_wrap/actors/puppet.h"
 #include "ue_wrap/core/reflection.h"
+#include "ue_wrap/core/sdk_profile.h"
 
 #include <algorithm>
 #include <chrono>
@@ -88,6 +89,12 @@ bool BindAsMirror(uint32_t eid, void* obj, const std::wstring& classW) {
     // entries (its BeginPlay ran as the client's own creature), and given the presentation that BeginPlay set up.
     coop::npc_mirror_brain::PrepareBirth(obj);
     coop::npc_mirror_brain::SetUpPresentation(obj, coop::npc_mirror_brain::Origin::Adopted);
+    if (classW == ue_wrap::profile::name::NpcClass_GrayTest) {
+        coop::npc_mirror_brain::AttachMeshToComponent(obj, L"SpringArm", /*snapToTarget=*/false);
+    } else if (classW == ue_wrap::profile::name::NpcClass_TentacleBall) {
+        coop::npc_mirror_brain::AttachMeshToComponent(obj, L"SpringArm", /*snapToTarget=*/false);
+        coop::npc_mirror_brain::BindAnimInstance(obj, L"anim");
+    }
     // THOROUGH PARK: stop actor + CMC ticks AND neutralize the kerfur's looping AI timers
     // (timer_face/timer_kerf/checkDoor survive a tick-disable). Now host-driven, zero local AI.
     ue_wrap::puppet::DisableCharacterTicks(obj);
@@ -167,20 +174,26 @@ void ResolvePending() {
 
     // Match each pending entry to its nearest unclaimed same-class candidate; bind or time out.
     std::unordered_set<void*> claimed;
+    bool drainedThisPass = false;
     for (size_t p = 0; p < g_pending.size();) {
         Pending& e = g_pending[p];
         ++e.polls;
         int   bestIdx = -1;
         float bestD2  = 0.0f;
-        for (size_t c = 0; c < cands.size(); ++c) {
-            if (cands[c].cls != e.actorClass) continue;             // exact skin class (same save)
-            if (claimed.count(cands[c].obj) > 0) continue;          // taken by another entry
-            const float dx = cands[c].x - e.locX;
-            const float dy = cands[c].y - e.locY;
-            const float dz = cands[c].z - e.locZ;
-            const float d2 = dx * dx + dy * dy + dz * dz;
-            if (bestIdx < 0 || d2 < bestD2) { bestIdx = static_cast<int>(c); bestD2 = d2; }
-        }
+        auto pickBest = [&]() {
+            bestIdx = -1;
+            bestD2 = 0.0f;
+            for (size_t c = 0; c < cands.size(); ++c) {
+                if (cands[c].cls != e.actorClass) continue;             // exact skin class (same save)
+                if (claimed.count(cands[c].obj) > 0) continue;          // taken by another entry
+                const float dx = cands[c].x - e.locX;
+                const float dy = cands[c].y - e.locY;
+                const float dz = cands[c].z - e.locZ;
+                const float d2 = dx * dx + dy * dy + dz * dz;
+                if (bestIdx < 0 || d2 < bestD2) { bestIdx = static_cast<int>(c); bestD2 = d2; }
+            }
+        };
+        pickBest();
         bool resolved = false;
         if (bestIdx >= 0) {
             void* obj = cands[static_cast<size_t>(bestIdx)].obj;
@@ -195,6 +208,31 @@ void ResolvePending() {
             // bind failed -> leave pending; retry next scan (do not consume the candidate).
         } else if (coop::join_membership_sweep::HasLoadTailQuiesced() ||
                    MsSince(e.armedAt) >= kAdoptTimeoutMs) {
+            // B11.1 (RAW-031): drain queued object_index events before deciding no local twin exists.
+            if (indexed && e.actorClass && !drainedThisPass) {
+                drainedThisPass = true;
+                ue_wrap::object_index::DrainAll();
+                std::vector<Cand> fresh;
+                CandSink sink{&fresh, &tracked};
+                ue_wrap::object_index::ForEachInstance(e.actorClass, &ConsiderCandidate, &sink);
+                for (Cand& fc : fresh) {
+                    bool seen = false;
+                    for (const Cand& oc : cands) { if (oc.obj == fc.obj) { seen = true; break; } }
+                    if (!seen) cands.push_back(std::move(fc));
+                }
+                pickBest();
+                if (bestIdx >= 0) {
+                    void* obj = cands[static_cast<size_t>(bestIdx)].obj;
+                    if (BindAsMirror(e.eid, obj, e.classW)) {
+                        claimed.insert(obj);
+                        UE_LOGI("npc-adopt: DrainAll caught late local twin actor=%p class='%ls' as host mirror "
+                                "eid=%u (poll #%d, %lld ms after arm)",
+                                obj, e.classW.c_str(), e.eid, e.polls, MsSince(e.armedAt));
+                        resolved = true;
+                    }
+                }
+            }
+            if (!resolved) {
             // No local twin -- and the save load tail has DRAINED (the divergence sweep fired,
             // HasLoadTailQuiesced), or the last-resort timeout elapsed. CRITICAL: quiescence waits
             // for the async ALLOWLISTED-NPC population to settle, not just the keyed props
@@ -224,6 +262,7 @@ void ResolvePending() {
                                                   e.locX, e.locY, e.locZ,
                                                   e.rotPitch, e.rotYaw, e.rotRoll);
             resolved = true;
+            }
         }
         if (resolved) {
             g_pending[p] = std::move(g_pending.back());  // swap-pop (order irrelevant)

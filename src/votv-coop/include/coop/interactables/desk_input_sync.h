@@ -48,6 +48,14 @@ bool ApplyVisualizerModeOrDefer(bool spectrogram);
 // The same for the remap bounds' repaint (updRemap), which the join adopt owes after it wrote them.
 bool RepaintRemapOrDefer();
 
+// Repaint the refiner cap level button tag and widget text (`Cap level [N]` / `[N]`), deferring
+// until the atlas widget is live (RAW-350/521/580).
+bool RepaintCompMaxLevelOrDefer();
+
+// True for 600 ms after local addFilterParam adjusts freq/polarity dial speed, or while local
+// speed != 0, so host 10 Hz DeskSimPose does not snap back an actively turned dial (RAW-524).
+bool LocalDialTurning(bool isFreq);
+
 // HOST: a peer left -- if it was the live ping setter, clear the attribution (the
 // desk-claim deny would otherwise outlive the leaver). No machine write: no peer's
 // machine carries a wire-applied ping flag.
@@ -57,6 +65,11 @@ void OnPeerLeft(int slot);
 // 0xFF when none: a client's own, from its deltas, else the one a verdict the
 // host's machine runs for. device_occupancy's desk-claim arbitration consults this.
 uint8_t PingActiveSlot();
+
+// HOST/LOCAL: the player in `slot` ragdolled, died, or became invalid mid-ping. Suppress
+// ping-hold attribution for that slot until the current ping drops (or a new ping starts)
+// so ReconcileDeskFsmHold immediately frees the desk (#61 / RAW-351 / RAW-520).
+void ClearPingHoldForSlot(uint8_t slot);
 
 // HOST: the host's machine was just primed with `slot`'s verdict (desk_ping_sync):
 // its next rising edge is that client's run, to its falling edge. 0xFF withdraws a

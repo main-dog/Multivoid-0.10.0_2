@@ -1,6 +1,7 @@
 // coop/dev/kerfus_throw_drill.cpp -- see coop/dev/kerfus_throw_drill.h.
 
 #include "coop/dev/kerfus_throw_drill.h"
+#include "coop/dev/drill_chat.h"
 
 #include "coop/config/config.h"
 #include "coop/dev/director/aimed_grab.h"
@@ -211,10 +212,14 @@ void PickAim(void* player) {
 // The fire key's press as the input system delivers it: the player's own handler throws what it holds
 // (traceThrow, throwShit, thrown, dropGrabObject).
 bool PressFire(void* player) {
-    void* fn = R::FindDispatchFunctionCached(R::ClassOf(player), P::name::MainPlayerFireInputEventFn58);
-    if (!fn) return false;
-    ue_wrap::ParamFrame f(fn);
-    return f.valid() && ue_wrap::Call(player, f);
+    void* cls = R::ClassOf(player);
+    void* press = R::FindDispatchFunctionCached(cls, P::name::MainPlayerFirePress);
+    void* release = R::FindDispatchFunctionCached(cls, P::name::MainPlayerFireRelease);
+    if (!press || !release) return false;
+    ue_wrap::ParamFrame down(press), up(release);
+    if (!down.valid() || !up.valid()) return false;
+    const bool pressed = ue_wrap::Call(player, down);
+    return ue_wrap::Call(player, up) && pressed;
 }
 
 void LetGo(void* player, void* k, uint64_t ms) {
@@ -304,6 +309,9 @@ void TickHost(coop::net::Session* s, uint64_t ms) {
             if (!s->IsSlotWorldReady(i) || !coop::prop_snapshot::IsBracketClosed(i)) continue;
             void* k = UK::FindLive();
             if (!k) { HostInvalid("no Kerfus in the host's world"); return; }
+            // The host can close its snapshot before the guest begins sampling. Starting
+            // the first grab in that gap leaves the guest waiting for a nonexistent eighth grab.
+            if (!drill_chat::SeenHas("[kerfus-throw] mirror ready")) continue;
             g_hostKerfus.Set(k);
             UE_LOGI("[KERFUS-THROW] host: slot %d's join is over -- the Kerfus is %p", i, k);
             if (!SayShape("host", k)) { HostInvalid("the Kerfus's shape did not read"); return; }
@@ -557,6 +565,7 @@ void TickClient() {
         UE_LOGI("[KERFUS-THROW] client: watching the Kerfus mirror %p", k);
         if (!SayShape("client", k)) { ClientInvalid("the copy's shape did not read"); return; }
         g_client = ClientStep::Watch;
+        drill_chat::Say("[kerfus-throw] mirror ready");
         return;
     }
     void* k = g_copy.Get();

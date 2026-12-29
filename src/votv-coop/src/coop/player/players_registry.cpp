@@ -152,7 +152,7 @@ RemotePlayer* Registry::Puppet(uint8_t peerSessionId) {
 PuppetLife Registry::LifeOf(uint8_t peerSessionId) {
     RemotePlayer* rp = Puppet(peerSessionId);
     if (!rp || !rp->valid() || !rp->GetActor()) return PuppetLife::None;
-    return rp->GetHealth() > 0.0f ? PuppetLife::Alive : PuppetLife::Dead;
+    return (rp->GetHealth() > 0.0f && !rp->IsDead()) ? PuppetLife::Alive : PuppetLife::Dead;
 }
 
 int Registry::PuppetCount_() const {

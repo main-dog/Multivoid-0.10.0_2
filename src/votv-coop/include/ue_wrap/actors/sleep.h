@@ -60,4 +60,11 @@ void* NearestBed(const FVector& from);
 // native entry incl. its validation gates (event/hunger/ragdoll aborts).
 bool CallSleep(void* bed);
 
+// Read the current bed's dreamProb (or 0.05 fallback if unset/unreadable). Game thread.
+bool ReadBedDreamProb(float& outProb);
+
+// Trigger the local player's nightmare/dream on mainGamemode_C (createDream / startDream / dream).
+// Returns false if no dream entry function resolves or call fails. Game thread.
+bool TriggerLocalNightmare();
+
 }  // namespace ue_wrap::sleep

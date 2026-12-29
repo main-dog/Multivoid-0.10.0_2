@@ -9,7 +9,7 @@
 #include "coop/element/registry.h"          // EidForActor (drain: tracked/mirror exclusion)
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
-#include "coop/player/hand_item.h"          // LocalHandActor (drain: hotbar view-actor exclusion)
+#include "coop/player/hand_item.h"          // IsLocalHandViewActor (drain: hotbar view-actor exclusion)
 #include "coop/props/prop_echo_suppress.h"  // IsMirrorSpawn (mirror-spawn exclusion)
 #include "coop/props/prop_element_tracker.h"
 #include "coop/props/prop_lifecycle.h"      // ExpressSpawnedProp (reuse the keyed broadcast)
@@ -38,6 +38,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <deque>
 
 namespace coop::host_spawn_watcher {
 namespace {
@@ -230,11 +231,24 @@ struct PendingFinishedSpawn {
     void*   actor = nullptr;
     int32_t idx   = -1;
 };
-std::vector<PendingFinishedSpawn> g_pendingFinished;  // GT-only
-// A runaway backstop: the host's start-up burst no longer reaches the queue (the settle gate above),
-// so this bounds a live burst.
-constexpr size_t kMaxPendingFinished = 128;
-size_t g_capDrops = 0;  // births the cap refused, for the settle drill
+// The game thread bounds work per tick. A burst waits in order without losing births.
+class BirthQueue {
+    std::deque<PendingFinishedSpawn> items_;
+    size_t pending_ = 0;
+public:
+    size_t size() const { return items_.size(); }
+    bool empty() const { return items_.empty(); }
+    void clear() { pending_ -= items_.size(); items_.clear(); }
+    void Push(PendingFinishedSpawn item) { items_.push_back(item); ++pending_; }
+    PendingFinishedSpawn Pop() {
+        const auto item = items_.front();
+        items_.pop_front();
+        --pending_;
+        return item;
+    }
+    size_t Unaccounted() const { return pending_ - items_.size(); }
+};
+BirthQueue g_pendingFinished;
 
 void OnFinishSpawnFunc(void* /*context*/, void* /*srcObj*/, void* result) {
     if (!GT::IsGameThread()) return;
@@ -259,14 +273,7 @@ void OnFinishSpawnFunc(void* /*context*/, void* /*srcObj*/, void* result) {
         !(coop::prop_wire_parity::PhysFlagsOf(actor) & coop::net::propspawn_flags::kSimulatePhysics) &&
         !ue_wrap::container_inventory::IsContainer(actor))
         return;
-    if (g_pendingFinished.size() >= kMaxPendingFinished) {
-        ++g_capDrops;
-        UE_LOGW("host_spawn_watcher: pending-finished cap %zu hit -- dropping %p (%s)", kMaxPendingFinished,
-                actor, tracked ? "tracked: its fall and its contents are not given"
-                               : "the safety census expresses it");
-        return;
-    }
-    g_pendingFinished.push_back(PendingFinishedSpawn{actor, R::InternalIndexOf(actor)});
+    g_pendingFinished.Push(PendingFinishedSpawn{actor, R::InternalIndexOf(actor)});
 }
 
 }  // namespace
@@ -385,25 +392,14 @@ void TickWatchedProps(coop::net::Session* s) {
 // client's intent -- falls under each peer's own physics, and two simulations of one fall part
 // ways: a barrel that rolled on the host stood upright on the client. The fall goes out on the
 // driven-prop stream until the body rests, and the stream's end parks every copy at the host's
-// final pose. A birth that is not simulating and awake does not move and is left alone, and past the cap
-// a burst of births -- a spawn-menu pile, an event's debris -- falls locally as it always did, so
-// the stream's per-tick reads stay bounded.
-constexpr size_t kMaxCoastingBirths = 32;
+// final pose. The pose scheduler budgets reads and publications across turns.
+// Never drop the final correction just because several props fell together.
 namespace {
 void CoastIfFalling(void* actor) {
     namespace pf = coop::net::propspawn_flags;
     // A prop a client threw is its thrower's to sync: its drop intent left a mark, and the election opens the row (the
     // grant goes out behind the spawn just expressed) in place of the host's coast. A refused election falls to the coast.
     if (coop::prop_syncer_host::ElectFromMark(actor)) return;
-    if (coop::prop_drive_host::CoastingCount() >= kMaxCoastingBirths) {
-        static bool sSaid = false;
-        if (!sSaid) {
-            sSaid = true;
-            UE_LOGW("host_spawn_watcher: %zu births already coasting -- a further birth falls locally "
-                    "(said once)", kMaxCoastingBirths);
-        }
-        return;
-    }
     if (PT::GetPropElementIdForActor(actor) == coop::element::kInvalidId) return;
     // The fall drill's red: a falling birth is not streamed, so no copy gets the host's final pose.
     static const bool s_noCoast = coop::config::ResolveFlag(coop::config_registry::rows::prop_fall_no_coast);
@@ -429,14 +425,15 @@ void DrainPendingSpawns(coop::net::Session* s) {
     constexpr size_t kDrainPerTick = 8;
     const size_t take = g_pendingFinished.size() < kDrainPerTick ? g_pendingFinished.size() : kDrainPerTick;
     for (size_t i = 0; i < take; ++i) {
-        const PendingFinishedSpawn& e = g_pendingFinished[i];
+        if (g_pendingFinished.empty()) break; // a world change can clear the tail
+        const PendingFinishedSpawn e = g_pendingFinished.Pop();
         if (!e.actor || !R::IsLiveByIndex(e.actor, e.idx)) continue;   // died before adopt
         // Marked as a mirror after our enqueue check: not ours.
         if (coop::prop_echo_suppress::IsMirrorSpawn(e.actor)) continue;
         // The local hotbar hand actor, the hold update's view spawn: display-only while held, and
         // the hand edge in the hand-item module expresses it if and when it is released into the
         // world. Never adopted here.
-        if (e.actor == coop::hand_item::LocalHandActor()) continue;
+        if (coop::hand_item::IsLocalHandViewActor(e.actor)) continue;
         // Tracked since the enqueue (the init seam expressed it first): someone owns its row, and
         // only its fall and a container's contents are left to give it.
         if (coop::element::Registry::Get().EidForActor(e.actor) != coop::element::kInvalidId) {
@@ -465,10 +462,17 @@ void DrainPendingSpawns(coop::net::Session* s) {
             CoastIfFalling(e.actor);
         }
     }
-    g_pendingFinished.erase(g_pendingFinished.begin(), g_pendingFinished.begin() + static_cast<std::ptrdiff_t>(take));
 }
 
-size_t PendingCapDrops() { return g_capDrops; }
+size_t PendingCapDrops() { return g_pendingFinished.Unaccounted(); }
+
+bool DebugBirthQueue() {
+    BirthQueue q;
+    for (int i = 0; i < 1100; ++i) q.Push({nullptr, i});
+    for (int i = 0; i < 1100; ++i)
+        if (q.empty() || q.Pop().idx != i) return false;
+    return q.empty() && q.Unaccounted() == 0;
+}
 
 void OnDisconnect() {
     g_watched.clear();

@@ -18,6 +18,9 @@ namespace ue_wrap::atv_passenger {
 
 // The passenger seats of one ATV (protocol.h: kAtvPassengerSeats).
 inline constexpr int kSeats = 3;
+inline constexpr int kDriver = kSeats; // remote body only, never a passenger table index
+bool HasDeck(void* atv);
+bool JumpDown(void* player);
 
 // Seat `seat`'s offset in the ATV root's local space: the rider's actor, capsule centre. (0, 0, 0) for a seat out of range.
 FVector SeatOffset(int seat);

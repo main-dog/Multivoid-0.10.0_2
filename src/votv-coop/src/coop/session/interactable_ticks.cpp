@@ -28,6 +28,7 @@
 #include "coop/voice/voice_chat.h"
 #include "coop/world/daily_task_sync.h"
 #include "coop/world/email_sync.h"
+#include "coop/world/event_active_sync.h"
 #include "ue_wrap/core/walk_timer.h"
 
 namespace coop::interactable_ticks {
@@ -61,6 +62,7 @@ void Tick() {
     { PP::Scope _s{PP::Bucket::Interactable}; ue_wrap::ScopedWalkTimer _w{"sync:coingun"}; coop::coingun_sync::Tick(); }
     { PP::Scope _s{PP::Bucket::Interactable}; ue_wrap::ScopedWalkTimer _w{"sync:window"}; coop::window_sync::Tick(); }  // base-window clean: deferred-apply retry (wipes go at the verb)
     { PP::Scope _s{PP::Bucket::Interactable}; ue_wrap::ScopedWalkTimer _w{"sync:window_stroke"}; coop::window_stroke_sync::Tick(); }  // bay-window dabs: send observed, replay received
+    coop::event_active_sync::Tick();  // RAW-683: prune dead activeEvents_senders & clamp refcount
 }
 
 }  // namespace coop::interactable_ticks

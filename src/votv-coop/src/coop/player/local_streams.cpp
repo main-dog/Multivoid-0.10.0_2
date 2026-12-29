@@ -14,12 +14,14 @@
 #include "coop/creatures/kerfur_entity.h"  // GetKerfurMirrorEidForActor, the held kerfur prop's eid
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
+#include "coop/player/chair_seat.h"
 #include "coop/player/hand_item.h"     // the hotbar hand-item axis
 #include "coop/player/players_registry.h"
 #include "coop/player/skin_effects.h"  // own-body step FX at the wire-pose stride
 #include "coop/props/trash_channel.h"   // CtxForEid, the trash sync-time context
 #include "coop/props/prop_element_tracker.h"
 #include "coop/props/prop_drive_host.h"    // Coast: the host's own throw streams to rest
+#include "coop/props/prop_drive_stream.h"
 #include "coop/props/prop_hold_claim.h"    // AdmitLocalGrab, IsOwnHoldRefused: one hold per keyed prop
 #include "coop/props/prop_syncer.h"        // Claim: a dragged swinger's parent prop
 #include "coop/props/prop_throw.h"        // ThrowSeqFor: a release of a prop the game's throw launched
@@ -116,15 +118,21 @@ bool ReadLocalPose(void* local, void* controller, coop::net::PoseSnapshot& out) 
     if (ue_wrap::puppet::ReadCharacterIsFalling(local)) {
         out.stateBits |= coop::net::kStateBitInAir;
     }
-    // The ragdoll bit: isRagdoll is the AnimBP gate every ragdoll cause flips (the C key, an
-    // exhaustion faint, a KO), synced as a display flag so the puppet flops on the other screens; a
-    // death is excluded by `dead`. One wrapper read.
+    // The ragdoll & dead bits: isRagdoll is the AnimBP gate every ragdoll cause flips (the C key,
+    // an exhaustion faint, a KO); a dead player's body falls too (RAW-085 / PR #489). kStateBitDead
+    // reports mainPlayer_C::dead even when health > 0 (RAW-081 / PR #398).
     {
         bool isRagdoll = false, dead = false;
-        if (ue_wrap::engine::ReadMainPlayerRagdollState(local, isRagdoll, dead) &&
-            isRagdoll && !dead) {
-            out.stateBits |= coop::net::kStateBitRagdoll;
+        if (ue_wrap::engine::ReadMainPlayerRagdollState(local, isRagdoll, dead)) {
+            if (isRagdoll || dead) out.stateBits |= coop::net::kStateBitRagdoll;
+            if (dead)              out.stateBits |= coop::net::kStateBitDead;
         }
+    }
+    if (ue_wrap::puppet::ReadCharacterIsCrouched(local)) {
+        out.stateBits |= coop::net::kStateBitCrouched;
+    }
+    if (coop::chair_seat::IsLocalSeated()) {
+        out.stateBits |= coop::net::kStateBitSitting;
     }
     // The burning bit: the body's own fire runs while its burningTime is above zero (the condition
     // mainPlayer_C's tick tests before it turns the flame off), so the other screens show the flame on
@@ -245,7 +253,7 @@ void FeedSwingerParent(void* door) {
 
 // True while the released swinger is still moving: its pose goes out this tick and the release waits.
 bool CoastSwinger(coop::net::Session& session) {
-    if (!g_heldSwinger || !g_lastHeldProp.Alive()) return false;
+    if (!g_heldSwinger || !g_lastHeldProp.Alive() || coop::prop_hold_claim::IsOwnHoldRefused(g_holdGen)) return false;
     // A lid that streamed nothing while held has nothing to wait for.
     if (g_lastHeldKey.len == 0 && g_lastHeldEid == coop::element::kInvalidId) return false;
     void* const door = g_lastHeldProp.Raw();
@@ -475,7 +483,6 @@ void Tick(coop::net::Session& session, void* local, void* controller) {
         }
     }
     coop::hand_item::TickOwner(session, local, hotbarProp);
-    coop::hand_item::TickMirrors();
     // The ATV belongs to coop::atv_sync: a grabbed ATV is not a keyed interactable and would emit
     // zero-key poses the receivers drop.
     if (heldActor && ue_wrap::atv::IsAtv(heldActor)) heldActor = nullptr;
@@ -579,6 +586,7 @@ void Tick(coop::net::Session& session, void* local, void* controller) {
             // entity this peer is carrying, which is the same carry in a new clump actor: no
             // release closed the last one, and a receiver must not replay the grab.
             if (!churnRegrab && ++g_holdGen == 0) g_holdGen = 1;
+            coop::prop_drive_stream::CancelLanding(heldActor);
             const unsigned eidLog =
                 (g_lastHeldEid == coop::element::kInvalidId) ? 0u : static_cast<unsigned>(g_lastHeldEid);
             UE_LOGI("net: NEW held actor %p cls='%ls' key='%ls' eid=%u -> %s",

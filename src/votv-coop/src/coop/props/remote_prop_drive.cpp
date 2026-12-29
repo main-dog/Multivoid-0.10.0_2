@@ -160,12 +160,13 @@ bool StickHoldsPhysicsOff(void* actor) {
            (ue_wrap::prop::IsFrozen(actor) || ue_wrap::prop::IsStatic(actor));
 }
 
-// A door this peer's own player drags is moved by that drag on this copy, which wins at drive start and at every
-// pose after it: a swinger has no eid and no arbiter. Said once per hold.
+// Only a hinge without a shared identity has to rely on the local hand.
+// A local grab that began during an established drive loses at AdmitLocalGrab.
 bool LocalDragsDoor(void* door, int slot, uint16_t gen) {
     void* const own = coop::players::Registry::Get().Local();
     // The grab compare is the cheap test and is false for nearly every held prop, so it goes first.
     if (!own || !ue_wrap::engine::IsMainPlayerGrabbing(own, door) || !ue_wrap::swinger::IsSwinger(door)) return false;
+    if (coop::prop_hold_claim::IsArbitrated(door)) return false;
     if (g_holds[slot].refusedGen != gen)
         UE_LOGI("remote_prop: slot %d hold %d streams a door this peer drags -- not driven", slot, gen);
     g_holds[slot].refusedGen = gen;

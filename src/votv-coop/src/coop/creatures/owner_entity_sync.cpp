@@ -5,6 +5,8 @@
 // receiver's own spawn call must not re-trigger the owner observer).
 
 #include "coop/creatures/owner_entity_sync.h"
+#include "coop/world/weather_blackfog.h"
+#include "ue_wrap/core/cached_obj_ref.h"
 
 #include "coop/net/protocol.h"
 #include "coop/net/session.h"
@@ -199,8 +201,28 @@ void OnSpawnPost(void* /*self*/, void* /*function*/, void* params) {
 struct PendingOwn {
     void*   actor;
     int32_t idx;
+    uint16_t resumeSeq = 0;
 };
 std::vector<PendingOwn> g_pendingOwn;
+
+// The host continues playing after its last guest leaves. Only weak identities
+// survive that edge. Re-read the current fog's list, including eyes born solo.
+struct HeldEye { ue_wrap::CachedObjRef ref; uint16_t seq; };
+std::vector<HeldEye> g_heldEyes;
+bool g_needFogSnapshot = true;
+
+void ResumeFogEyes() {
+    void* eyes[kMaxOwned]{};
+    const int count = coop::weather_blackfog::SnapshotEyes(eyes, static_cast<int>(kMaxOwned));
+    for (int i = 0; i < count && g_pendingOwn.size() < kMaxOwned; ++i) {
+        auto* eye = eyes[i];
+        uint16_t seq = 0;
+        for (const auto& held : g_heldEyes)
+            if (held.ref.Is(eye)) { seq = held.seq; break; }
+        g_pendingOwn.push_back({eye, R::InternalIndexOf(eye), seq});
+    }
+    if (count) UE_LOGI("owner_entity: resumed black fog with %d live eye(s)", count);
+}
 
 void OnSpawnNative(void* /*context*/, void* /*source*/, void* spawned) {
     if (!spawned || !GT::IsGameThread()) return;
@@ -234,7 +256,7 @@ void AdoptPendingOwn(coop::net::Session* s, long long now) {
         if (!E::TryGetActorLocation(pe.actor, loc)) continue;
         E::TryGetActorRotation(pe.actor, rot);
         Owned o{};
-        o.seq = g_nextSeq++;
+        o.seq = pe.resumeSeq ? pe.resumeSeq : g_nextSeq++;
         if (g_nextSeq == 0) g_nextSeq = 1;
         o.classId = static_cast<uint8_t>(classId);
         o.actor = pe.actor;
@@ -328,6 +350,11 @@ void Tick() {
     if (now - sLastMs < kTickPeriodMs) return;
     sLastMs = now;
 
+    if (g_needFogSnapshot) {
+        if (s->role() == coop::net::Role::Host) ResumeFogEyes();
+        g_heldEyes.clear();
+        g_needFogSnapshot = false;
+    }
     AdoptPendingOwn(s, now);
     // OWNER: death-watch + keepalive re-announce + pose stream.
     for (size_t i = 0; i < g_owned.size();) {
@@ -554,6 +581,17 @@ void OnDisconnect() {
         for (auto& kv : g_mirrors) DestroyMirrorActor(kv.second.actor, kv.second.idx);
     }
     g_mirrors.clear();
+    g_heldEyes.clear();
+    auto* s = g_session.load(std::memory_order_acquire);
+    if (GT::IsGameThread() && s && s->role() == coop::net::Role::Host) {
+        for (const auto& o : g_owned) {
+            if (o.classId != 0 || !R::IsLiveByIndex(o.actor, o.idx)) continue;
+            auto& saved = g_heldEyes.emplace_back();
+            saved.ref.Set(o.actor);
+            saved.seq = o.seq;
+        }
+    }
+    g_needFogSnapshot = true;
     g_owned.clear();
     g_pendingOwn.clear();
     g_session.store(nullptr, std::memory_order_release);

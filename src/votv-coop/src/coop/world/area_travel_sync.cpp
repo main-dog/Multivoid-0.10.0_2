@@ -14,6 +14,8 @@
 #include "coop/player/movement_ledger.h"
 #include "coop/player/players_registry.h"
 #include "coop/player/remote_player.h"
+#include "coop/session/teleport_client.h"
+#include "coop/session/host_world_settle.h"
 #include "coop/props/host_spawn_watcher.h"
 #include "coop/props/prop_drive_host.h"
 #include "coop/props/prop_snapshot.h"
@@ -75,7 +77,9 @@ constexpr float    kReachCm        = 1200.f;
 constexpr uint64_t kClientAskGapMs = 2000;
 constexpr uint64_t kHostCooldownMs = 5000;
 constexpr uint64_t kHostFlushMs    = 150;
-constexpr uint64_t kTravelBoundMs  = 35000;
+// Match the join's world-settling budget. Losing the latch during a slow
+// OpenLevel would skip placement and answer a deferred join in the wrong world.
+constexpr uint64_t kTravelBoundMs  = 150000;
 
 std::atomic<N::Session*> g_session{nullptr};
 std::atomic<bool>        g_hostTravelInFlight{false};
@@ -93,6 +97,12 @@ uint64_t     g_hostTravelStartMs  = 0;
 uint64_t     g_hostGoAtMs         = 0;
 bool         g_hostGoPending      = false;
 void*        g_hostFromWorld      = nullptr;
+struct ReturnWatch {
+    void* world = nullptr;
+    uint64_t began = 0, next = 0;
+    ue_wrap::FVector last{};
+    bool placed = false;
+} g_returnWatch;
 std::wstring g_hostPendingLevel;
 std::wstring g_hostPendingArea;
 std::wstring g_hostPendingEntrance;
@@ -347,7 +357,7 @@ bool ExecuteLocalAreaTravel(const std::wstring& targetLevel, const std::wstring&
     void* gm = ue_wrap::world_singleton::Gamemode();
     void* gi = ue_wrap::world_singleton::GameInstance();
     void* libCdo = R::FindClassDefaultObject(L"lib_C");
-    void* loadAreaFn = libCdo ? R::FindFunction(R::ClassOf(libCdo), L"load level as area") : nullptr;
+    void* loadAreaFn = libCdo ? R::FindDispatchFunctionCached(R::ClassOf(libCdo), L"load level as area") : nullptr;
     if (!gm || !gi || !libCdo || !loadAreaFn) {
         UE_LOGE("area_travel_sync: ExecuteLocalAreaTravel missing refs (gm=%p gi=%p lib=%p fn=%p)",
                 gm, gi, libCdo, loadAreaFn);
@@ -355,7 +365,7 @@ bool ExecuteLocalAreaTravel(const std::wstring& targetLevel, const std::wstring&
     }
 
     // 1. Preserve player inventory/vitals across OpenLevel via GameInstance.transferPlayerData.
-    if (void* prepFn = R::FindFunction(R::ClassOf(gm), L"preparePlayerDataForTransfer")) {
+    if (void* prepFn = R::FindDispatchFunctionCached(R::ClassOf(gm), L"preparePlayerDataForTransfer")) {
         ue_wrap::ParamFrame pf(prepFn);
         if (pf.valid()) ue_wrap::Call(gm, pf);
     }
@@ -480,6 +490,7 @@ void HostStartGroupTravel(const std::wstring& targetLevel, const std::wstring& a
     const uint32_t seq = ++g_travelSeq;
     g_hostLastTravelMs = now;
     g_hostTravelStartMs = now;
+    g_returnWatch = {};
     g_hostFromWorld = WI::CurrentWorld();
     g_hostTravelInFlight.store(true, std::memory_order_release);
     g_hostGoPending = true;
@@ -587,6 +598,39 @@ sg::Verdict OnLoadLevelAsAreaPre(const sg::Call& call) {
     return sg::Verdict::Cancel;
 }
 
+// The save may restore a distant pre-travel position several seconds after
+// reseed. After the initial placement only correct a discontinuous jump,
+// never a player walking away from the entrance.
+void CheckHostReturn(uint64_t now) {
+    auto& watch = g_returnWatch;
+    if (!watch.world || now < watch.next) return;
+    if (WI::CurrentWorld() != watch.world || now - watch.began > 10000) {
+        watch = {};
+        return;
+    }
+    watch.next = now + 400;
+    void* me = coop::players::Registry::Get().Local();
+    ue_wrap::FVector pos{}, gate{};
+    if (!me || WI::WorldOf(me) != watch.world || !E::TryGetActorLocation(me, pos)) return;
+    auto outsideReach = [&pos](const ue_wrap::FVector& p) {
+        const float dx = pos.X-p.X, dy = pos.Y-p.Y, dz = pos.Z-p.Z;
+        return dx*dx + dy*dy + dz*dz > kReachCm*kReachCm;
+    };
+    if (!watch.placed || outsideReach(watch.last)) {
+        if (!FindTransitionToCaves(gate)) return;
+        if (outsideReach(gate)) {
+            const bool moved = coop::teleport_client::ApplyLocally(
+                {gate.X + 150.f, gate.Y + 300.f, gate.Z + 150.f, 0.f, -90.f, 0.f});
+            UE_LOGI("area_travel_sync: HOST return to cave exit applied=%d retry=%d", moved, watch.placed);
+            if (!moved) return;
+            pos = gate;
+        }
+        watch.placed = true;
+    }
+    watch.last = pos;
+    if (now - watch.began >= 4000 && coop::host_world_settle::Settled()) watch = {};
+}
+
 }  // namespace
 
 bool IsCoopAllowedTravelLevel(const std::wstring& level) {
@@ -611,6 +655,7 @@ void Tick() {
 
     const uint64_t now = NowMs();
     if (s->role() == N::Role::Host) {
+        CheckHostReturn(now);
         if (g_hostGoPending && now >= g_hostGoAtMs) {
             g_hostGoPending = false;
             const std::wstring level = g_hostPendingLevel;
@@ -760,6 +805,7 @@ bool FindTransitionToCaves(ue_wrap::FVector& outLoc) {
     auto check = [](void* c, void* obj, int32_t) {
         auto* k = static_cast<Ctx*>(c);
         if (k->found || !obj || !R::IsLive(obj) || R::NameStartsWith(R::NameOf(obj), L"Default__")) return;
+        if (WI::WorldOf(obj) != WI::CurrentWorld()) return;
         const std::wstring eff = ResolveEffectiveTarget(ReadFNameField(obj, L"level"));
         if (!EqualsI(eff, kCavesMap)) return;
         ue_wrap::FVector at{};
@@ -786,6 +832,13 @@ bool OnWorldReseeded(N::Session& session, void* newWorld) {
             g_hostTravelInFlight.store(false, std::memory_order_release);
             g_hostGoPending = false;
             g_hostFromWorld = nullptr;
+            // A guest can initiate travel while the host is anywhere on the
+            // surface. The main save restores that old position on return.
+            // Leave a good native placement alone, otherwise use the cave exit.
+            if (EqualsI(g_hostPendingLevel, kMainMap) && TargetMatchesCurrentWorld(kMainMap)) {
+                g_returnWatch = {newWorld, NowMs()};
+                CheckHostReturn(g_returnWatch.began);
+            }
             coop::movement_ledger::ResetAllForAreaTravel();
             coop::host_spawn_watcher::OnWorldChange();
             coop::prop_drive_host::OnWorldChange();
@@ -821,6 +874,7 @@ void OnDisconnect() {
         g_hostGoAtMs = 0;
         g_hostTravelStartMs = 0;
         g_hostLastTravelMs = 0;
+        g_returnWatch = {};
         g_hostFromWorld = nullptr;
         g_hostPendingLevel.clear();
         g_hostPendingArea.clear();

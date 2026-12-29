@@ -6,10 +6,7 @@ The Erie plush (`prop_eriePlush_C`), its quest, and the live Erie it makes, in e
 What is built, what a client's copy is refused and what is asked of the host, and what is left. Props in general are on
 [props.md](props.md), the creature lanes on [npcs-and-kerfur.md](npcs-and-kerfur.md).
 
-**The lane has not yet been run in a two-peer session.** It is written and it builds; two drills for it exist (`erieQuest` and `erieForms`,
-`coop/dev/erie_drill`) and have yet to be run on two peers. So nothing here is `[V]`: a claim about the game's own Blueprint is `[RD]`, read
-in the decompiled game, and a claim about what the lane does is `[?]`, written and not run. No run has granted the achievement, and none may: the
-achievement step is unrun by design, as granting `liveerie` would write the test machine's profile.
+The B11 pair drills under `coop/dev/b11_drill.cpp` exercise held copies and the guest's paper, pencil and requested food contacts. They accelerate the final food roll and stage a separate host burial, drag and chop. The original `erieQuest` and `erieForms` drills use different criteria. Below, `[RD]` marks Blueprint reads and `[?]` identifies claims without a dedicated check. See the B11 results in the workspace audit for the runs and their limits.
 
 ## How it works
 
@@ -114,10 +111,10 @@ snapshot does not mark it save-persisted), so the joiner is sent a fresh mirror 
 | A client's own fire of the Erie gun, or its burying of a plush (`dirthole_C.processBuriedItem` mints `erieRise_C`, which mints a plush 30 to 60 s on), mints a prop or an actor on that client alone | `[RD]` no row refuses either; the prop door drops a client's keyed prop `[?]` |
 | The Erie zone (`eriezone_C`, level-placed) and the rising plush (`erieRise_C`) run on each peer | `[RD]` not on any lane |
 | The classes of the forms must be loaded on a client for a mirror to be made; no lane loads one | `[RD]` the plush's graph imports `eriePlushLive_C` and `npc_angryErieFlesh_C`, so a world that holds a plush has them; a mirror whose class is missing is dropped and said |
-| The held form (`prop_erieHold_C`, minted by the player's inventory when a live Erie is placed) and the evil held form's hit (a fireball and a drag form) are not covered beyond the begin play row | `[RD]` |
+| The ordinary held form was checked through five equips in each hand on both peers. The evil held form's fireball and drag hit still need a dedicated check | `[RD]` |
 | The achievement step is unrun by design: no drill may grant `liveerie` to the machine's profile | `[?]` `coop/world/erie_sync` |
 
-The drills `erieQuest` and `erieForms` are the first runs to make. `erieQuest` is meant to show a client's plush copy refusing its hit handler and
+The standalone drills `erieQuest` and `erieForms` cover further cases. `erieQuest` is meant to show a client's plush copy refusing its hit handler and
 asking the host, the host running it, the copy following the paper and pencil flags, and the note and pencil `write` throws crossing as props. `erieForms`
 is meant to show a live Erie spawned on the host mirrored on the client with its graph parked, an `erieDrag_C` that lands as a live Erie enrolled by
 the spawn-source row, an `erieChop_C` mirrored and its two live Erie enrolled, and (with `VOTVCOOP_ERIE_DRILL_MINT=1`) a client's own live Erie spawn

@@ -49,6 +49,9 @@ void OnMilestone(const char* milestone);
 // Force visibility (e.g. a future main-menu button opening the server browser).
 void SetVisible(bool visible);
 
+// True once ImGui and the active RHI backend have completed bring-up on a presented frame.
+bool ImguiReady();
+
 // TEST-ONLY (VOTVCOOP_SCOREBOARD_OPEN via ui/overlay_test_arm.cpp): start the
 // player-list scoreboard visible through the FORCED latch, which survives the
 // host window losing focus to the launching client window (the WM_KILLFOCUS

@@ -127,6 +127,14 @@ KeyField KeyFieldOf(void* cls) {
     return (bits && WalksToBase(cls, bits)) ? KeyField::ActorSave : KeyField::None;
 }
 
+bool SetDispenserKey(void* obj, R::FName key) {
+    if (!obj || !key.ComparisonIndex || !IsTrashBitsPile(obj)) return false;
+    const int32_t off = ActorSaveKeyOff();
+    if (off < 0) return false;
+    *reinterpret_cast<R::FName*>(static_cast<uint8_t*>(obj) + off) = key;
+    return true;
+}
+
 R::FName ReadKeyField(void* obj, KeyField where) {
     if (!obj) return R::FName{0, 0};
     switch (where) {

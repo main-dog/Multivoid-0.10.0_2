@@ -26,6 +26,9 @@ bool Powered(void* tv);
 // The media player of the set's channel, or null when it has none.
 void* PlayerOf(void* tv);
 
+// The set's currently assigned media channel index, or -1 if unreadable.
+int32_t ChannelOf(void* tv);
+
 // Bind the set to the first channel the gamemode will give it. True when it has a player after.
 bool TakeAnyChannel(void* tv);
 

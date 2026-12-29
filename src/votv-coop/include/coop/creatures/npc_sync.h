@@ -116,6 +116,11 @@ void OnDisconnect();
 // skipped. Game thread.
 void QueueConnectBroadcastForSlot(int peerSlot);
 
+// B15.2 (RAW-113): stationary NPC pose-stream suppression stats.
+void ResetPoseStreamRestState();
+void ForgetPoseStreamRestEid(uint32_t eid);
+void DebugPoseStreamStats(uint64_t& sent, uint64_t& suppressed, uint64_t& moved);
+
 // The host-only pre-existing world-NPC walk lives in coop/creatures/npc_world_enum.h and
 // consumes this header's host-side accessors.
 

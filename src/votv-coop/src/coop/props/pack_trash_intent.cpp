@@ -309,6 +309,14 @@ void ConsumeSpentTools() {
 
 }  // namespace
 
+// Exercise the same pack commit on a controlled target without spending a player's inventory.
+bool DebugPack(void* target, uint32_t id) {
+    return target && id && id != coop::element::kInvalidId &&
+           coop::element::LivePropActor(id) == target &&
+           (ue_wrap::prop::IsChipPile(target) || ue_wrap::prop::IsGarbageClump(target)) &&
+           PerformPack(target, 0, id);
+}
+
 void Install(coop::net::Session* session) {
     g_session.store(session, std::memory_order_release);
     if (!g_watchInstalled)

@@ -31,8 +31,9 @@ using coop::net::kFuseTowers;
 static_assert(coop::net::kMaxPeers <= 8, "the owed rows are one bit a slot");
 
 // A client brings a panel to the host's with its own retract; a retract that left the panel idle (a montage
-// that would not start) is asked again no sooner than this.
+// that would not start) backs off exponentially from 2 s up to 30 s (RAW-196).
 constexpr uint64_t kPanelRetryMs = 2000;
+constexpr uint64_t kPanelRetryMaxMs = 30000;
 
 std::atomic<coop::net::Session*> g_session{nullptr};
 
@@ -167,6 +168,9 @@ bool     g_applying = false;
 bool     g_sizeWarned[coop::net::kFuseTowerKinds] = {};  // a puzzle sized otherwise here, said once per kind
 uint64_t g_applied = 0;
 uint64_t g_panelAskedMs[kFuseTowers] = {};
+uint64_t g_panelRetryMs[kFuseTowers] = {};
+uint8_t  g_panelTargetFlags[kFuseTowers] = {};
+bool     g_panelHaveTarget[kFuseTowers] = {};
 uint64_t g_waitLookMs = 0;
 Edges    g_edges[coop::net::kFuseTowerKinds];  // the changes applied, per kind of tower
 
@@ -257,16 +261,33 @@ void ConvergePanels() {
         const FuseTowerRow& w = g_rows.rows[i];
         if (w.kind != coop::net::kFuseTowerKindCoordinate) continue;  // the radio tower has no panel
         void* t = TowerById(FK::Kind::Coordinate, w.id);
-        if (!t || now - g_panelAskedMs[i] < kPanelRetryMs) continue;
+        if (!t) continue;
+        // Reset backoff immediately when the host's target panel state changes.
+        const uint8_t targetBit = w.flags & 0x0Fu;
+        if (!g_panelHaveTarget[i] || g_panelTargetFlags[i] != targetBit) {
+            g_panelHaveTarget[i] = true;
+            g_panelTargetFlags[i] = targetBit;
+            g_panelRetryMs[i] = kPanelRetryMs;
+            g_panelAskedMs[i] = 0;
+        }
+        const uint64_t delayMs = g_panelRetryMs[i] >= kPanelRetryMs ? g_panelRetryMs[i] : kPanelRetryMs;
+        if (now - g_panelAskedMs[i] < delayMs) continue;
         g_applying = true;
         bool opens = false, ran = false;
         const bool asked = FK::ConvergePanel(FK::Kind::Coordinate, t, player, w, opens, ran);
         g_applying = false;
-        if (!asked) continue;
+        if (!asked) {
+            g_panelRetryMs[i] = kPanelRetryMs;
+            continue;
+        }
         g_panelAskedMs[i] = now;
+        g_panelRetryMs[i] = delayMs < kPanelRetryMaxMs
+            ? (delayMs * 2 < kPanelRetryMaxMs ? delayMs * 2 : kPanelRetryMaxMs)
+            : kPanelRetryMaxMs;
         ++g_edges[coop::net::kFuseTowerKindCoordinate].panels;
-        UE_LOGI("fuse_tower: tower %d's panel %s as the host's (retract ran=%d)", w.id, opens ? "opens" : "closes",
-                ran ? 1 : 0);
+        UE_LOGI("fuse_tower: tower %d's panel %s as the host's (retract ran=%d nextBackoff=%llums)",
+                w.id, opens ? "opens" : "closes", ran ? 1 : 0,
+                static_cast<unsigned long long>(g_panelRetryMs[i]));
     }
 }
 

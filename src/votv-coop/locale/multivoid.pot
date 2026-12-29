@@ -373,10 +373,6 @@ msgstr ""
 msgid "(the clients follow)"
 msgstr ""
 
-#: src/ui/cheat_entities_pane.cpp
-msgid "(the game's own; use a throwaway save)"
-msgstr ""
-
 #: src/ui/server_browser_panels.cpp
 msgid "(unnamed)"
 msgstr ""
@@ -457,6 +453,10 @@ msgstr ""
 msgid "Allow other builds"
 msgstr ""
 
+#: include/coop/config/config_registry_rows.inc
+msgid "Allow skin change notifications in chat."
+msgstr ""
+
 #: src/ui/admin_panel.cpp src/ui/scoreboard.cpp
 msgid "Also refuse their address"
 msgstr ""
@@ -475,6 +475,10 @@ msgstr ""
 
 #: src/coop/props/container_act_request.cpp src/coop/props/prop_act_request.cpp
 msgid "Another player is using that item."
+msgstr ""
+
+#: src/ui/dev_menu.cpp
+msgid "Apply"
 msgstr ""
 
 #: src/coop/dev/event_trigger.cpp
@@ -505,6 +509,10 @@ msgstr ""
 msgid "Banned"
 msgstr ""
 
+#: src/ui/voice_panel.cpp
+msgid "Bind key"
+msgstr ""
+
 #: src/ui/config_review_panel.cpp
 msgid "Body skin not saved"
 msgstr ""
@@ -529,6 +537,14 @@ msgstr ""
 
 #: src/ui/dev_menu.cpp src/ui/fonts.cpp
 msgid "Chat"
+msgstr ""
+
+#: src/coop/comms/chat_sync.cpp
+msgid "Chat: message queued (sending too fast)."
+msgstr ""
+
+#: src/coop/comms/chat_sync.cpp
+msgid "Chat: queue full, wait a moment before sending more."
 msgstr ""
 
 #: src/ui/player_tools_pane.cpp
@@ -715,6 +731,10 @@ msgstr ""
 msgid "Disconnected now and refused whenever they rejoin."
 msgstr ""
 
+#: src/ui/dev_menu.cpp
+msgid "Display name"
+msgstr ""
+
 #: src/coop/cheats/cheat_request.cpp
 msgid "Done."
 msgstr ""
@@ -818,6 +838,14 @@ msgstr ""
 msgid "HOST"
 msgstr ""
 
+#: include/coop/config/config_registry_rows.inc
+msgid "Hide password-locked servers."
+msgstr ""
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Hide servers with an incompatible game or mod version."
+msgstr ""
+
 #: src/ui/voice_panel.cpp
 #, c-format
 msgid ""
@@ -913,7 +941,7 @@ msgid "Let players whose Multivoid build differs from this server's join -- an u
 msgstr ""
 
 #: include/coop/config/config_registry_rows.inc
-msgid "Let the players in this game put video links on TVs and pause or seek them. Off: only the host's links and controls reach everyone. On by default."
+msgid "Let the players in this game put video links on TVs and pause or seek them. Off (default): only the host's links and controls reach everyone."
 msgstr ""
 
 #: include/coop/config/config_registry_rows.inc
@@ -1292,6 +1320,10 @@ msgstr ""
 msgid "Position readout: the host has not allowed this."
 msgstr ""
 
+#: src/ui/voice_panel.cpp
+msgid "Press a key (Esc cancels)..."
+msgstr ""
+
 #: src/ui/skins_panel.cpp
 msgid "Preview tile = <skin name>.png/.bmp beside the pak."
 msgstr ""
@@ -1523,6 +1555,10 @@ msgstr ""
 msgid "Show network stats overlay"
 msgstr ""
 
+#: include/coop/config/config_registry_rows.inc
+msgid "Show skin change lines in the chat feed."
+msgstr ""
+
 #: src/ui/server_browser_native.cpp
 #, c-format
 msgid "Showing the %s server list."
@@ -1535,6 +1571,14 @@ msgstr ""
 #: src/coop/player/local_body.cpp
 #, c-format
 msgid "Skin '%s' is not installed here -- keeping your current one"
+msgstr ""
+
+#: include/coop/config/config_registry_rows.inc
+msgid "Skin change messages in chat"
+msgstr ""
+
+#: src/ui/dev_menu.cpp
+msgid "Skin change notifications"
 msgstr ""
 
 #: src/coop/player/local_body.cpp
@@ -1599,6 +1643,10 @@ msgid ""
 "meter: set the slider just above your room's noise."
 msgstr ""
 
+#: include/coop/config/config_registry_rows.inc
+msgid "Speed up only when everyone sleeps"
+msgstr ""
+
 #: src/ui/loading_screen.cpp
 msgid "Starting your server"
 msgstr ""
@@ -1633,6 +1681,10 @@ msgid "TV: a player's video link was not played here. This save's Custom Content
 msgstr ""
 
 #: src/coop/interactables/tv_link_sync.cpp
+msgid "TV: a remote video link was ignored (tv_links=0). Set tv_links=1 to allow remote web links."
+msgstr ""
+
+#: src/coop/interactables/tv_link_sync.cpp
 msgid "TV: every media channel is in use, so the link was not played."
 msgstr ""
 
@@ -1653,7 +1705,7 @@ msgid "TV: the YouTube link could not be played. The reason is in multivoid.log.
 msgstr ""
 
 #: src/coop/interactables/tv_link_sync.cpp
-msgid "TV: the host has turned off video links from players."
+msgid "TV: the host has turned off video links from players; playing on your screen only."
 msgstr ""
 
 #: src/coop/interactables/tv_link_sync.cpp
@@ -2308,6 +2360,10 @@ msgstr ""
 msgid "When"
 msgstr ""
 
+#: include/coop/config/config_registry_rows.inc
+msgid "When on, the world speeds up during sleep only when every connected player in the world is asleep. Off by default (the host's sleep speeds up the world as in single player)."
+msgstr ""
+
 #: src/ui/voice_icons.cpp
 msgid "Whispering"
 msgstr ""
@@ -2440,16 +2496,8 @@ msgstr ""
 msgid "[volume-gated]"
 msgstr ""
 
-#: src/ui/cheat_entities_pane.cpp
-msgid "a walking mannequin"
-msgstr ""
-
 #: src/ui/cheat_events_pane.cpp
 msgid "ambient"
-msgstr ""
-
-#: src/coop/dev/event_trigger.cpp
-msgid "anomalous flowers (mainGamemode.flowerSpawner)"
 msgstr ""
 
 #: src/coop/dev/event_trigger.cpp
@@ -2498,10 +2546,6 @@ msgstr ""
 
 #: src/coop/dev/event_trigger.cpp
 msgid "ariral treehouse build stage 0"
-msgstr ""
-
-#: src/coop/dev/event_trigger.cpp
-msgid "arms a paper-gray prop scare"
 msgstr ""
 
 #: src/coop/dev/event_trigger.cpp
@@ -2656,10 +2700,6 @@ msgstr ""
 
 #: src/ui/browser_input_screens.cpp
 msgid "host or host:port"
-msgstr ""
-
-#: src/coop/dev/event_trigger.cpp
-msgid "insomniac spawn attempt (internally gated -- may no-op)"
 msgstr ""
 
 #: src/coop/dev/event_trigger.cpp

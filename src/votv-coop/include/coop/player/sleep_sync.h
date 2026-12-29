@@ -57,6 +57,12 @@ coop::net::SleepPeerState PeerState(int slot);
 // instruments. Game thread.
 bool HostAsleepNow();
 
+// True when every connected, world-ready peer (including host slot 0) is asleep/dreaming.
+bool AllOccupiedAsleep();
+
+// True when the host's sleep is allowed to speed up the world clock (!net.sleep_all || AllOccupiedAsleep()).
+bool WorldSleepSpeedupAllowed();
+
 // Instruments (the world_latest drill, coop/dev/hostile_drill_world), game thread: how many of a
 // client's rest reports the host applied from `slot`; whether this peer's own polled state is not awake.
 uint32_t ReportsApplied(int slot);

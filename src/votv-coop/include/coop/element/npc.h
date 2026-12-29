@@ -39,6 +39,9 @@ public:
     // differs from what was last written there. No-op until a pose arrives + the actor is live.
     // Game thread only.
     void Tick();
+    void Tick(uint32_t frameIdx, const ue_wrap::FVector& viewerPos, bool haveViewerPos,
+              uint64_t* outPacedSkips = nullptr);
+    bool PastFirstFrames() const { return liveFrames_ >= 3; }
 
     // Wisp mirror: the wisp_C fade-in fires at a tick-driven landing edge a CMC-parked mirror can
     // never compute (CurrentFloor stays stale) -- the pose drive replays it
@@ -53,6 +56,8 @@ public:
     void MarkFloorMirror() { refreshesFloor_ = true; }
 
 private:
+    uint8_t liveFrames_ = 0;
+    int lastAlpha_ = -1;
     void AdvanceInterp();   // advance the open window to now (mirrors RemotePlayer::AdvanceInterp)
     bool ApplyToEngine();   // SetActorLocation + SetActorRotation + DriveCharacterMovement; false if a transform write failed
     void RefreshFloor(void* actor);  // a floor mirror: the engine's floor at curPos_, when the mirror has moved enough
@@ -78,6 +83,7 @@ private:
     bool             hasKerfState_   = false; //   valid iff the host sent it (kerfur-family only)
     bool             hasPose_        = false;  // first packet snaps
     bool             dirty_          = true;   // unapplied change to push to the engine
+    bool             forceApply_     = true;   // first pose / teleport bypasses distance pacing (RAW-114)
     bool             isWispMirror_   = false;  // wisp_C mirror: replay the landing edge (fade-in)
     bool             wispLanded_     = false;  //   ... one-shot latch (drive succeeded)
     bool             refreshesFloor_ = false;  // floor mirror: CurrentFloor is asked for as the pose moves it

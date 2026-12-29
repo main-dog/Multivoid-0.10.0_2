@@ -30,6 +30,9 @@ void Install(coop::net::Session* session);
 // hold the factor on the effects and settle food and coffee. Cheap when idle: no engine read at all.
 void Tick();
 
+// True while this peer is resting locally at normal world dilation (client, or host alone under net.sleep_all=1).
+bool IsResting();
+
 // The session ended: a rest in progress is handed back at factor 1.
 void OnDisconnect();
 

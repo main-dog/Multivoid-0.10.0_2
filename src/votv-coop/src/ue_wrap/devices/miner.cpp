@@ -6,7 +6,7 @@
 #include "ue_wrap/core/cached_obj_ref.h"
 #include "ue_wrap/core/call.h"
 #include "ue_wrap/core/fname_utils.h"
-#include "ue_wrap/core/object_index.h"
+#include "ue_wrap/core/object_family.h"
 #include "ue_wrap/core/reflection.h"
 #include "ue_wrap/engine/engine.h"
 #include "ue_wrap/engine/world_identity.h"
@@ -95,7 +95,7 @@ bool CallNoArg(void* miner, const wchar_t* fnName) {
 bool IsMiner(void* actor) {
     void* cls = (actor && R::IsLive(actor)) ? R::ClassOf(actor) : nullptr;
     void* minerCls = MinerClass();
-    return cls && minerCls && cls == minerCls;
+    return cls && minerCls && R::IsDescendantOfAny(cls, &minerCls, 1);
 }
 
 void ForEachMiner(const std::function<void(void*)>& cb) {
@@ -104,7 +104,8 @@ void ForEachMiner(const std::function<void(void*)>& cb) {
     void* world = world_identity::CurrentWorld();
     if (!cls || !world) return;
     std::vector<void*> found;
-    object_index::ForEachInstance(cls, [](void* ctx, void* obj, int32_t) {
+    static object_index::ClassFamily family;
+    family.Visit(cls, [](void* ctx, void* obj, int32_t) {
         if (obj) static_cast<std::vector<void*>*>(ctx)->push_back(obj);
     }, &found);
     for (void* obj : found) {

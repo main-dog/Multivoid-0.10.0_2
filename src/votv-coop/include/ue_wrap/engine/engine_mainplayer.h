@@ -306,6 +306,10 @@ bool ForceMainPlayerGetUp(void* mainPlayer);
 // Possessed players only.
 bool ForceMainPlayerWakeup(void* mainPlayer);
 
+// Clear linear/angular velocity, acceleration, and pending impulses on a character's CMC and root
+// body (prevents post-revive horizontal drift). Game thread.
+bool StopCharacterMovement(void* mainPlayer);
+
 // AmainPlayer_C::canRagdoll, ragdollMode()'s precondition: false early-outs every ragdoll cause.
 // The Killer Wisp false-grab window forces it false on the host, since an HP pin cannot stop a
 // ragdoll death. Resolved by property name, then a masked write. Game thread.

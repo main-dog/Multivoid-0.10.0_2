@@ -183,7 +183,8 @@ void ProbeOnPush(const char* via, const Entry& e, size_t linesNow) {
             static_cast<unsigned long long>(e.key), e.text.size());
     for (const Expired& x : g_expired) {
         if (!x.text[0] || x.atMs == 0) continue;
-        if (e.bornMs - x.atMs > 60000) continue;
+        // RAW-027: repeated identical system notices 30+ s later are normal, not resurrections.
+        if (e.bornMs - x.atMs > 2000) continue;
         if (std::strncmp(x.text, e.text.c_str(), sizeof(x.text) - 1) == 0) {
             UE_LOGW("feed: RESURRECT -- same text re-pushed %.1f s after it was destroyed "
                     "(via=%s) key=%llu textBytes=%zu",
@@ -559,6 +560,8 @@ void SetRetentionFrozen(bool frozen) {
 void Reset() {
     g_store.ClearAll();
     g_pending.clear();
+    std::memset(g_expired, 0, sizeof(g_expired));
+    g_expiredNext = 0;
     g_suspendedMs = 0;
     g_lastAdvanceMs = 0;
     g_revealLatched = false;

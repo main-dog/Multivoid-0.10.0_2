@@ -30,7 +30,7 @@ inline constexpr uint32_t kMagic = 0x564D5450u;
 // This file is past the 1500-line hard cap and stays there: it is the single-feature exception the
 // rule names. One wire format, whose enum, payload structs and static_asserts are read together;
 // splitting it would put a kind's number in one file and its bytes in another.
-inline constexpr uint16_t kProtocolVersion = 295;
+inline constexpr uint16_t kProtocolVersion = 306;
 
 // Default LAN port (overridable via multivoid.ini "net.port=").
 inline constexpr uint16_t kDefaultPort = 47621;
@@ -126,7 +126,7 @@ enum class MsgType : uint8_t {
 
 // Payload kinds carried inside a Reliable message. A retired value is never reused: 16, 17, 21,
 // 22, 24, 26, 29, 71 and 138 stay unassigned; 32 and 128 are reserved.
-enum class ReliableKind : uint8_t {
+enum class ReliableKind : uint16_t {
     // Each peer to the other, once after admission: the sender's Player element id, then the nick,
     // the skin, the display flags, the nick colour, the game target, the build claim (the build's
     // SHA-256, 32 bytes, then a flags byte whose bit 0 is "this build verified its own release
@@ -460,8 +460,8 @@ enum class ReliableKind : uint8_t {
     // ThrowIntentPayload.
     ThrowIntent = 79,
 
-    // Client to host: reserved for a drain-survive resync. The id is taken; no sender or handler exists
-    // yet, so the host refuses it at receipt until one is built (client_authorship.h).
+    // Host counter checksum and client request for a mismatched bucket. The response
+    // uses existing TrashPileState packets, never a second collect action.
     PileResyncRequest = 80,
 
     // Host to one joiner: a save-authoritative pile the host moved during your join window is here
@@ -1485,7 +1485,91 @@ enum class ReliableKind : uint8_t {
     // Client to host: this client picked a colour for a custom-colour Kerfur prop (intComs_applyColor). Client-allowed;
     // never relayed. KerfurColorIntentPayload.
     KerfurColorIntent = 255,
+
+    // Client to host for tool use. Robot power is echoed only by the host.
+    ToolUseIntent = 256,
+
+    // Client to host: authoritative economy actions (ATM withdraw, ATM deposit, achievement award
+    // claim, vending hand-view coin insert). Client-allowed; never relayed. EconomyIntentPayload.
+    EconomyIntent = 257,
+
+    // Host to all: broken server/dish/tower terminal alert + alarm chime (RAW-152 / RAW-186).
+    // Host-authored. ConsoleAlertPayload.
+    ConsoleAlert = 258,
+
+    // Client <-> Host: USB stick box (prop_discBox_C) push/pop/canonical (RAW-233).
+    // Client-allowed; never relayed. DiscBoxStatePayload.
+    DiscBoxState = 259,
+
+    // Client <-> Host: panel_radar_C 4 module slots (RAW-183).
+    // Client-allowed; never relayed. RadarModsStatePayload.
+    RadarModsState = 260,
+
+    // Host to all: poster_c wall map/poster state on fresh saves (RAW-623).
+    // Host-authored. PosterSyncStatePayload.
+    PosterSyncState = 261,
+
+    // Host to all: base laptop's 5 cabled child parts transforms (RAW-153).
+    LaptopPartsState = 262,
+    // Client to host: grab/move intent for one laptop cabled part (RAW-153).
+    LaptopPartsIntent = 263,
+    // Client <-> Host: base desk analogDScreenTest_C::shortCircuit (RAW-519).
+    DeskShortState = 264,
+    // Client to host: battery charger, portable gen, jumper cable intent (RAW-145/146/435/692).
+    PowerDeviceIntent = 265,
+    // Host to all: battery charger, car charger, portable gen, jumper cable, socket power (RAW-145/146/435/692).
+    PowerDeviceState = 266,
+    // Client to host: mini-oven & grill action intent (RAW-187 [S1] / RAW-237).
+    KitchenActionIntent = 267,
+    // Host to all: mini-oven & grill state (RAW-187 [S1] / RAW-237).
+    KitchenApplianceState = 268,
+
+    // B09.7: desk back panels + generator maintenance doors (RAW-041/345/433).
+    CoverIntent = 269,
+    CoverState = 270,
+    // B09.7: partial door leaf ajar offsets after addDamage (RAW-469).
+    DoorDamageLeaves = 271,
+    // B09.7: breakable child doors (prop_bunkhouseDoor_C) & customPlank_C::cut (RAW-474/236).
+    ChildBreakIntent = 272,
+    ChildBreakState = 273,
+    // B09.8: security camera watch/aim/rename/TV bind (RAW-148 [S1] / RAW-622).
+    CameraSyncIntent = 274,
+    CameraSyncState = 275,
+    // B09.8: store lamps, wall light, spotlight head, hot plate, heater + click cue (RAW-463/467).
+    PropSwitchIntent = 276,
+    PropSwitchState = 277,
+    // B09.9: woodchipper client prop feed (RAW-427/719).
+    WoodchipperFeedIntent = 278,
+    // B09.9: cremator fuel valve + prop_gascan_C fuel sync (RAW-457/610/618).
+    GasolineIntent = 279,
+    GasolineState = 280,
+    // B12.2: time clock world speed dilation (RAW-137).
+    WorldSpeed = 281,
+    // B12.4: cargo lift intent & state (RAW-432/190/555/607).
+    CargoLiftIntent = 282,
+    CargoLiftState = 283,
+    // B12.4: chair/seat sitting state (RAW-076/161).
+    ChairSeatState = 284,
+    // B13: client -> host, snowball, prank box or completed pipe repair.
+    EventPropIntent = 285,
+    // B14.4: live mid-session nickname update ([u8 slot][u8 len][UTF-8 nick]), RAW-620.
+    NickChange = 286,
+    // B16: unified host-authoritative prop verb intent & state (RAW-223/508/509/512/515/516/554).
+    PropVerbIntent = 287,
+    PropVerbState = 288,
+    // B17: new host-authoritative sync lanes (building, links, content, bury/shots/rc).
+    BuildingIntent = 289,
+    BuildingState = 290,
+    LinkSyncIntent = 291,
+    LinkSyncState = 292,
+    ContentSyncIntent = 293,
+    ContentSyncState = 294,
+    WorldActionIntent = 295,
+    WorldActionState = 296,
 };
+
+inline constexpr unsigned kReliableKindCount = 1u << 16;
+static_assert(sizeof(ReliableKind) == 2);
 
 #pragma pack(push, 1)
 
@@ -1578,9 +1662,12 @@ static_assert(sizeof(PoseSnapshot) == 32, "PoseSnapshot must be 32 bytes");
 namespace match_form { constexpr uint8_t kNone = 0; constexpr uint8_t kPile = 1; constexpr uint8_t kClump = 2; }
 
 // PoseSnapshot.stateBits flags. Single-byte field; flags assigned bit-by-bit.
-inline constexpr uint8_t kStateBitInAir   = 0x01;
-inline constexpr uint8_t kStateBitRagdoll = 0x02;  // the source is ragdolled (faint, manual, knock-out), not dead
-inline constexpr uint8_t kStateBitBurning = 0x04;  // the source's body is on fire (its burningTime runs), display only
+inline constexpr uint8_t kStateBitInAir    = 0x01;
+inline constexpr uint8_t kStateBitRagdoll  = 0x02;  // the source is ragdolled (faint, manual, knock-out, or dead)
+inline constexpr uint8_t kStateBitBurning  = 0x04;  // the source's body is on fire (its burningTime runs), display only
+inline constexpr uint8_t kStateBitDead     = 0x08;  // the source has mainPlayer_C::dead set (even if health > 0)
+inline constexpr uint8_t kStateBitCrouched = 0x10;  // the source is crouched (footstep stride doubles to 75 cm)
+inline constexpr uint8_t kStateBitSitting  = 0x20;  // the source is seated on a chair/seat
 
 // The game's vital scalars (food, sleep, the default max health) top out at 100. health is
 // normalised by the peer's own max health before quantisation; food and sleep by this.
@@ -1608,8 +1695,8 @@ static_assert(sizeof(PosePacket) == 52, "PosePacket must be 52 bytes");
 
 // A reliable message: the standard header (type Reliable) + ReliableHeader + the payload.
 struct ReliableHeader {
-    uint8_t  kind;     // ReliableKind
-    uint8_t  _pad[3];
+    uint16_t kind;     // ReliableKind
+    uint8_t  _pad[2];
     uint16_t payloadLen;
     uint16_t _pad2;
 };
@@ -1876,7 +1963,7 @@ struct PropStickStatePayload {
     WireKey  key;
     uint32_t elementId;
     uint8_t  flags;      // bit0 = frozen, bit1 = static; 0 = unstuck; kPropStickPried = pried
-    uint8_t  _pad;       // zeroed
+    uint8_t  stickSeq;   // nonzero on a client edit and the host's ordered receipt to its author
     uint16_t holdGen;    // the sticking peer's hold, which the stick closes; 0 on an unstick
     float locX, locY, locZ;
     float rotPitch, rotYaw, rotRoll;
@@ -2109,6 +2196,10 @@ static_assert(sizeof(PropDriveEndPayload) <= 256 - 20 - 8,
 enum class PropSyncReason : uint8_t {
     DevDrill = 1,
     SwingerParent = 2,   // unused until the swinger-parent feeder
+    Physgun = 3,
+    GravityGun = 4,
+    Vacuum = 5,
+    Seat = 6,   // B12.4: sitter drives swivel/swing/paddle prop
 };
 
 // A client's request to be a prop's syncer (PropSyncClaim): the prop by its key when it has one and by its host eid,
@@ -2774,18 +2865,29 @@ static_assert(sizeof(AlarmStatePayload) == 4, "AlarmStatePayload must be 4 bytes
 // The signal-server simulation (ServerState), host to all: the aggregates and, by the servers' save-stable
 // array index (up to 64; a larger farm logs and caps), each box's broken and damaged bits and the repair
 // minigame type its break rolled, which the gamemode's repair widget enters with.
-struct ServerStatePayload {
-    int32_t  brokenServers;   // 4  -- mainGamemode.brokenServers (aggregate mirror)
-    float    effCalc;         // 4  -- serverEfficiency_calc
-    float    effDownl;        // 4  -- serverEfficiency_downl
-    uint8_t  serverCount;     // 1  -- servers[].Num at send (bounds; <=64 carried in the mask)
-    uint8_t  _pad[3];         // 3  -- zeroed (isBrokenMask is 8-aligned at offset 16)
-    uint64_t isBrokenMask;    // 8  -- bit i = servers[i].IsBroken (up to 64 servers)
-    uint64_t damagedMask;     // 8  -- bit i = servers[i].damaged (a break from damage pays no repair points)
-    uint8_t  minigame[64];    // 64 -- servers[i].minigame, the repair type (0..255; the game rolls a small index)
-    float    timeBest;        // 4  -- saveSlot.servertimeBest: the repair record the host pays against (0 = none)
+// Paged DeviceKeyHash-addressed server state (RAW-314, cap 256 for RAW-312).
+inline constexpr int kServerStatePageCap = 16;
+struct ServerStateEntry {
+    uint64_t keyHash;   // 8 -- FNV-1a 64 of serverbox::DeviceKey(box)
+    uint8_t  flags;     // 1 -- bit0: isBroken, bit1: damaged
+    uint8_t  minigame;  // 1 -- servers[i].minigame
+    uint16_t _pad;      // 2
 };
-static_assert(sizeof(ServerStatePayload) == 100, "ServerStatePayload must be 100 bytes");
+static_assert(sizeof(ServerStateEntry) == 12, "ServerStateEntry must be 12 bytes");
+struct ServerStatePayload {
+    int32_t          brokenServers; // 4
+    float            effCalc;       // 4
+    float            effDownl;      // 4
+    float            timeBest;      // 4
+    uint8_t          page;          // 1
+    uint8_t          pageCount;     // 1
+    uint8_t          count;         // 1 -- entries valid in this page (<= 16)
+    uint8_t          totalCount;    // 1 -- total live servers (capped 255/256)
+    uint32_t         seq;           // 4 -- snapshot sequence
+    ServerStateEntry entries[kServerStatePageCap]; // 192
+};
+static_assert(sizeof(ServerStatePayload) == 216, "ServerStatePayload must be 216 bytes");
+static_assert(sizeof(ServerStatePayload) <= 256 - 20 - 8, "ServerStatePayload must fit in one reliable datagram");
 
 // A player's finished repair (ServerRepair), client to host: the box by its servers[] index, and what the
 // minigame's own reward reads -- its lol mode and the solve time -- so the host pays it in the same step as
@@ -2793,11 +2895,12 @@ static_assert(sizeof(ServerStatePayload) == 100, "ServerStatePayload must be 100
 inline constexpr uint8_t kRepairSettles = 0x01;  // flags: the reward fields are filled
 inline constexpr uint8_t kRepairLol     = 0x02;  // flags: the widget ran in lol mode (the larger rewards)
 struct ServerRepairPayload {
-    uint8_t  box;     // 1 -- servers[] index
-    uint8_t  flags;   // 1 -- kRepair* bits
-    uint16_t timeDs;  // 2 -- the solve time in tenths of a second, saturated; 0 = none
+    uint64_t keyHash;  // 8 -- FNV-1a 64 of serverbox::DeviceKey(box) (RAW-314)
+    uint8_t  flags;    // 1 -- kRepair* bits
+    uint8_t  _pad;     // 1
+    uint16_t timeDs;   // 2 -- solve time in tenths of a second, saturated; 0 = none
 };
-static_assert(sizeof(ServerRepairPayload) == 4, "ServerRepairPayload must be 4 bytes");
+static_assert(sizeof(ServerRepairPayload) == 12, "ServerRepairPayload must be 12 bytes");
 
 // A client's opened point sack (PointSackRedeem): the sack by key, the eid as the keyless fallback. Nothing
 // else is trusted: the host reads the amount from its own copy.
@@ -2955,14 +3058,26 @@ static_assert(sizeof(ContainerActReplyPayload) == 4, "ContainerActReplyPayload m
 // servers[] index; op 2, the canonical, carries every box's level in servers[] order (a farm past 64
 // boxes logs and caps, as ServerState does); op 3 refuses the author's op `refused` at `box`.
 inline constexpr int kServerUpgradeBoxes = 64;
-struct ServerUpgradeStatePayload {
-    uint8_t op;                              // 1  -- 0 install, 1 take-out, 2 canonical, 3 deny
-    uint8_t box;                             // 1  -- servers[] index (ops 0, 1, 3)
-    uint8_t refused;                         // 1  -- deny: the refused op
-    uint8_t count;                           // 1  -- canonical: servers[].Num at send, capped
-    uint8_t levels[kServerUpgradeBoxes];     // 64 -- canonical: servers[i].upgrades, 0..3
+// Paged DeviceKeyHash-addressed server upgrade state (RAW-314, cap 256 for RAW-312).
+inline constexpr int kServerUpgradePageCap = 20;
+struct ServerUpgradeEntry {
+    uint64_t keyHash;  // 8 -- FNV-1a 64 of serverbox::DeviceKey(box)
+    uint8_t  level;    // 1 -- upgrades level 0..3
 };
-static_assert(sizeof(ServerUpgradeStatePayload) == 68, "ServerUpgradeStatePayload must be 68 bytes");
+static_assert(sizeof(ServerUpgradeEntry) == 9, "ServerUpgradeEntry must be 9 bytes");
+struct ServerUpgradeStatePayload {
+    uint8_t            op;              // 1 -- 0 install, 1 take-out, 2 canonical, 3 deny
+    uint8_t            refused;         // 1 -- deny: refused op
+    uint8_t            count;           // 1 -- entries valid in this page (<= 20)
+    uint8_t            page;            // 1 -- 0-based page
+    uint8_t            pageCount;       // 1 -- total pages (>= 1)
+    uint8_t            _pad[3];         // 3
+    uint64_t           targetKeyHash;   // 8 -- ops 0, 1, 3
+    ServerUpgradeEntry entries[kServerUpgradePageCap]; // 180
+};
+static_assert(sizeof(ServerUpgradeStatePayload) == 196, "ServerUpgradeStatePayload must be 196 bytes");
+static_assert(sizeof(ServerUpgradeStatePayload) <= 256 - 20 - 8,
+              "ServerUpgradeStatePayload must fit in one reliable datagram");
 
 // One page of the roach snapshot (RoachState): the full live set in array order, paged; pages of
 // one snapshot share seq. The client assembles the pages and applies by ordinal.
@@ -3436,8 +3551,13 @@ struct AtvStatePayload {
                                   //      because it IS reducer input and 4 B closes the class)
     float    battery;             // 4  -- the fitted battery's charge, 0..100, below zero = none fitted. The charge is
                                   //      the syncer's; whether one is fitted is PRESENCE, the host's own copy only
+    // b300. Three suspension bodies, each [world XYZ, pitch/yaw/roll]. Only used on a hard placement.
+    float    rig[3][6];
+    uint8_t  rigValid;
+    uint8_t  driveBits; // lights, turbo, throttle
+    uint8_t  reservedAtv[2];
 };
-static_assert(sizeof(AtvStatePayload) == 152, "AtvStatePayload must be 152 bytes");
+static_assert(sizeof(AtvStatePayload) == 228 && sizeof(AtvStatePayload) <= 256 - 20 - 8);
 
 // stateBits bit 3: the block is the syncer's, re-sent by the host (a client syncer's pose and condition), not the
 // host's own copy. A receiver applies the pose and condition of such a block to an ATV it does not sync; the host's
@@ -3591,7 +3711,9 @@ constexpr uint8_t kFitWheel = 2;       // the held wheel into the empty socket `
 constexpr uint8_t kStowSpare = 3;      // the held wheel into the spare box
 constexpr uint8_t kInsertBattery = 4;  // the held battery into an ATV that has none
 constexpr uint8_t kTakeSpare = 5;      // the spare out of its box
-constexpr uint8_t kOpCount = 6;
+constexpr uint8_t kRefuel = 6;       // durability carries the measured increase
+constexpr uint8_t kRepair = 7;
+constexpr uint8_t kOpCount = 8;
 }  // namespace atv_part
 struct AtvPartIntentPayload {
     WireKey key;         // 32 -- the ATV's Key
@@ -4274,9 +4396,12 @@ struct ThrowIntentPayload {
 static_assert(sizeof(ThrowIntentPayload) == 20, "ThrowIntentPayload must be 20 bytes (eid+mode+pad+dir)");
 static_assert(sizeof(ThrowIntentPayload) <= 256 - 20 - 8, "ThrowIntentPayload must fit one datagram");
 
-// PileResyncRequest has no body; the sender slot says whom to re-stream to. No handler exists yet.
+// The slot is supplied by the transport. One of 16 buckets each second.
 struct PileResyncRequestPayload {
-    uint8_t _pad[8];     // no payload body; kept 8 bytes for a uniform minimum datagram
+    uint32_t digest;
+    uint16_t count;
+    uint8_t bucket;
+    uint8_t request;     // 0 host checksum, 1 client mismatch
 };
 static_assert(sizeof(PileResyncRequestPayload) == 8, "PileResyncRequestPayload must be 8 bytes");
 
@@ -4708,6 +4833,7 @@ namespace mw_flags {
 inline constexpr uint8_t kValid   = 1u << 0;
 inline constexpr uint8_t kPowered = 1u << 1;
 inline constexpr uint8_t kOpened  = 1u << 2;
+inline constexpr uint8_t kSpark   = 1u << 3;
 }  // namespace mw_flags
 
 struct MicrowaveStatePayload {
@@ -4731,6 +4857,7 @@ inline constexpr uint8_t kUpgradeSlot = 1;  // scrap_metal
 inline constexpr uint8_t kUpgradeGpu  = 2;  // miner_gpu
 inline constexpr uint8_t kUpgradeFan  = 3;  // miner_fan
 inline constexpr uint8_t kClaimPoints = 4;  // actionOptionIndex(4)
+inline constexpr uint8_t kExtinguish  = 5;  // extinguishfire
 }  // namespace miner_op
 
 struct MinerActionIntentPayload {
@@ -4742,6 +4869,356 @@ static_assert(sizeof(MinerActionIntentPayload) == sizeof(WireKey) + 4,
               "MinerActionIntentPayload packed size mismatch");
 static_assert(sizeof(MinerActionIntentPayload) <= 256 - 20 - 8,
               "MinerActionIntentPayload must fit in one reliable datagram");
+
+// CLIENT->HOST: authoritative economy action (ATM withdraw/deposit, achievement award pay once per
+// save, vending machine hand-view coin). Host validates reach, single-consume holdSeq, and prices
+// strictly from host tables.
+namespace economy_op {
+inline constexpr uint8_t kAtmWithdraw     = 1;
+inline constexpr uint8_t kAtmDeposit      = 2;
+inline constexpr uint8_t kAwardPay        = 3;
+inline constexpr uint8_t kVendingHandCoin = 4;
+}  // namespace economy_op
+
+inline constexpr size_t kEconomyMaxBills = 16;
+
+struct EconomyIntentPayload {
+    uint8_t  op;                       // economy_op::*
+    uint8_t  count;                    // AtmWithdraw: number of entries populated (<= kEconomyMaxBills)
+    uint16_t seq;                      // per-client monotonic sequence
+    char     targetKey[64];            // ATM or vending actor key (UTF-8 / ASCII, NUL-terminated)
+    char     itemName[64];             // bill name, achievement name, or coin prop name
+    uint16_t billQty[kEconomyMaxBills];// AtmWithdraw: quantity per billist index
+};
+static_assert(sizeof(EconomyIntentPayload) == 164, "EconomyIntentPayload must be 164 bytes");
+static_assert(sizeof(EconomyIntentPayload) <= 256 - 20 - 8,
+              "EconomyIntentPayload must fit in one reliable datagram");
+
+// HOST->ALL: broken server/dish/tower terminal alert + alarm chime (RAW-152 / RAW-186).
+struct ConsoleAlertPayload {
+    uint8_t ringAlarm;  // 1 -> play rootConsole->serverDown
+    uint8_t len;        // bytes used in text (<= 199)
+    char    text[200];  // UTF-8 / ASCII alert line
+};
+static_assert(sizeof(ConsoleAlertPayload) == 202, "ConsoleAlertPayload must be 202 bytes");
+static_assert(sizeof(ConsoleAlertPayload) <= 256 - 20 - 8,
+              "ConsoleAlertPayload must fit in one reliable datagram");
+
+// CLIENT<->HOST: USB stick box (prop_discBox_C) push/pop/canonical (RAW-233).
+namespace discbox_op {
+inline constexpr uint8_t kPush      = 1;
+inline constexpr uint8_t kPop       = 2;
+inline constexpr uint8_t kCanonical = 3;
+inline constexpr uint8_t kRefuse    = 4;
+}  // namespace discbox_op
+inline constexpr size_t kDiscBoxMaxItems = 20;
+struct DiscBoxStatePayload {
+    WireKey key;                         // 32 -- prop key of prop_discBox_C
+    uint8_t op;                          // 1  -- discbox_op::*
+    uint8_t usbType;                     // 1  -- push: 0=prop_usb_C, 1=prop_usb_super_C
+    uint8_t count;                       // 1  -- canonical: discs.Num() (<= 20)
+    uint8_t discs[kDiscBoxMaxItems];     // 20 -- canonical: discs[i]
+    uint8_t _pad;                        // 1
+};
+static_assert(sizeof(DiscBoxStatePayload) == 56, "DiscBoxStatePayload must be 56 bytes");
+static_assert(sizeof(DiscBoxStatePayload) <= 256 - 20 - 8,
+              "DiscBoxStatePayload must fit in one reliable datagram");
+
+// CLIENT<->HOST: panel_radar_C 4 module slots (RAW-183).
+namespace radar_mods_op {
+inline constexpr uint8_t kPlug      = 1;
+inline constexpr uint8_t kUnplug    = 2;
+inline constexpr uint8_t kCanonical = 3;
+inline constexpr uint8_t kRefuse    = 4;
+}  // namespace radar_mods_op
+struct RadarModsStatePayload {
+    uint8_t op;        // 1 -- radar_mods_op::*
+    uint8_t slot;      // 1 -- 0..3
+    uint8_t modByte;   // 1 -- module id (22..26, or 0)
+    uint8_t count;     // 1 -- 4
+    uint8_t mods[4];   // 4 -- canonical panel_radar_C::upgrades[0..3]
+};
+static_assert(sizeof(RadarModsStatePayload) == 8, "RadarModsStatePayload must be 8 bytes");
+
+// HOST->ALL: poster_c wall map / poster presence & transform on fresh saves (RAW-623).
+namespace poster_op {
+inline constexpr uint8_t kSnapshot = 1;
+inline constexpr uint8_t kDestroy  = 2;
+}  // namespace poster_op
+struct PosterSyncStatePayload {
+    uint8_t op;         // 1 -- poster_op::*
+    uint8_t hidden;     // 1 -- bHidden
+    uint8_t _pad[2];    // 2
+    char    name[64];   // 64 -- actor name / key
+    float   x, y, z;    // 12 -- world location
+    float   pitch, yaw, roll; // 12 -- rotation
+    float   sx, sy, sz; // 12 -- scale
+};
+static_assert(sizeof(PosterSyncStatePayload) == 104, "PosterSyncStatePayload must be 104 bytes");
+static_assert(sizeof(PosterSyncStatePayload) <= 256 - 20 - 8,
+              "PosterSyncStatePayload must fit in one reliable datagram");
+
+// B09.4: laptop_C's 5 cabled child parts (RAW-153).
+struct LaptopPartPose {
+    float x, y, z;
+    float pitch, yaw, roll;
+};
+static_assert(sizeof(LaptopPartPose) == 24, "LaptopPartPose must be 24 bytes");
+struct LaptopPartsStatePayload {
+    LaptopPartPose parts[5];  // block, keyboard, mouse, speakerr, zip
+};
+static_assert(sizeof(LaptopPartsStatePayload) == 120, "LaptopPartsStatePayload must be 120 bytes");
+struct LaptopPartsIntentPayload {
+    uint8_t partIndex;  // 0..4
+    uint8_t _pad[3];
+    LaptopPartPose pose;
+};
+static_assert(sizeof(LaptopPartsIntentPayload) == 28, "LaptopPartsIntentPayload must be 28 bytes");
+
+// B09.4: analogDScreenTest_C::shortCircuit (RAW-519).
+struct DeskShortStatePayload {
+    uint8_t op;  // 1=intent/trigger, 2=host broadcast start
+};
+static_assert(sizeof(DeskShortStatePayload) == 1, "DeskShortStatePayload must be 1 byte");
+
+// B09.5: unified power devices (RAW-145/146/435/692).
+namespace power_dev_kind {
+inline constexpr uint8_t kBatteryCharger = 1;
+inline constexpr uint8_t kCarCharger     = 2;
+inline constexpr uint8_t kPortableGen    = 3;
+inline constexpr uint8_t kJumperCable    = 4;
+inline constexpr uint8_t kSocketPower    = 5;
+}  // namespace power_dev_kind
+struct PowerDeviceIntentPayload {
+    uint8_t devKind;
+    uint8_t op;       // charger: 1=put,2=take; gen: 1=toggle,2=refuel; jumper: 1=connect,2=disconnect
+    uint8_t slot;     // charger slot 0..3
+    uint8_t _pad;
+    float   value;    // battery energy
+    WireKey key;
+    WireKey otherKey; // gascan or jumper endpoint actor key
+    char    compA[24];
+    char    compB[24];
+};
+static_assert(sizeof(PowerDeviceIntentPayload) == 120, "PowerDeviceIntentPayload must be 120 bytes");
+struct PowerDeviceStatePayload {
+    uint8_t devKind;
+    uint8_t flags;    // powered / isActive / doneCharging / connected
+    uint8_t count;    // plugged count
+    uint8_t _pad;
+    float   vals[4];  // batteryCharger b1..b4, gen fuel in vals[0], carCharger batt in vals[0]
+    WireKey key;
+    WireKey otherKey; // carCharger battery key or jumper actor_b key
+    char    compA[24];
+    char    compB[24];
+};
+static_assert(sizeof(PowerDeviceStatePayload) == 132, "PowerDeviceStatePayload must be 132 bytes");
+
+// B09.6: mini-oven & grill (RAW-187 [S1] / RAW-237).
+namespace kitchen_kind {
+inline constexpr uint8_t kMiniOven = 1;
+inline constexpr uint8_t kGrill    = 2;
+}  // namespace kitchen_kind
+namespace kitchen_op {
+inline constexpr uint8_t kTemp     = 1; // mini-oven mode cycle
+inline constexpr uint8_t kSwitch   = 2; // mini-oven on/off
+inline constexpr uint8_t kIgnite   = 3; // grill ignite
+inline constexpr uint8_t kExt      = 4; // grill extinguish
+inline constexpr uint8_t kTakeLid  = 5; // grill take lid
+inline constexpr uint8_t kPutLid   = 6; // grill put lid
+inline constexpr uint8_t kAddCoal  = 7; // grill add coal
+}  // namespace kitchen_op
+struct KitchenActionIntentPayload {
+    uint8_t kind;
+    uint8_t op;
+    uint8_t _pad[2];
+    WireKey key;
+};
+static_assert(sizeof(KitchenActionIntentPayload) == 36, "KitchenActionIntentPayload must be 36 bytes");
+struct KitchenApplianceStatePayload {
+    uint8_t kind;
+    uint8_t flags;   // bit0=active, bit1=cordPowered / hasLid
+    int8_t  mode;    // mini-oven mode 0..4
+    int8_t  coals;   // grill coals 0..16
+    float   power;   // mini-oven power_0
+    WireKey key;
+};
+static_assert(sizeof(KitchenApplianceStatePayload) == 40, "KitchenApplianceStatePayload must be 40 bytes");
+
+// B09.7: desk back panels + generator maintenance doors (RAW-041/345/433).
+namespace cover_kind {
+inline constexpr uint8_t kDeskPanel = 1;
+inline constexpr uint8_t kGenDoor   = 2;
+}  // namespace cover_kind
+struct CoverIntentPayload {
+    uint8_t kind;     // cover_kind::*
+    uint8_t op;       // 1=unscrew/takeoff, 2=putback, 3=genDoor toggle
+    uint8_t index;    // panel 0..3 or gen index
+    uint8_t _pad;
+    WireKey panelKey; // putback panel prop key (if any)
+};
+static_assert(sizeof(CoverIntentPayload) == 36, "CoverIntentPayload must be 36 bytes");
+struct CoverStatePayload {
+    uint8_t kind;
+    uint8_t mask;     // bit i = panel attached (or genDoor open)
+    uint8_t index;
+    uint8_t reason;   // 0=ok, >0 refusal code
+};
+static_assert(sizeof(CoverStatePayload) == 4, "CoverStatePayload must be 4 bytes");
+
+// B09.7: partial door hit leaves (RAW-469).
+struct DoorDamageLeavesPayload {
+    WireKey key;
+    float   lx, ly, lz;
+    float   rx, ry, rz;
+};
+static_assert(sizeof(DoorDamageLeavesPayload) == 56, "DoorDamageLeavesPayload must be 56 bytes");
+
+// B09.7: breakable child doors & saw-cut planks (RAW-474/236).
+namespace child_break_op {
+inline constexpr uint8_t kBunkhouseHit = 1;
+inline constexpr uint8_t kSawCut       = 2;
+}  // namespace child_break_op
+struct ChildBreakIntentPayload {
+    uint8_t op;
+    uint8_t _pad[3];
+    WireKey key;
+};
+static_assert(sizeof(ChildBreakIntentPayload) == 36, "ChildBreakIntentPayload must be 36 bytes");
+struct ChildBreakStatePayload {
+    uint8_t op;
+    uint8_t broken;
+    uint8_t _pad[2];
+    WireKey key;
+};
+static_assert(sizeof(ChildBreakStatePayload) == 36, "ChildBreakStatePayload must be 36 bytes");
+
+// B09.8: camera watch/aim/rename/TV bind (RAW-148 [S1] / RAW-622).
+namespace cam_sync_op {
+inline constexpr uint8_t kWatch  = 1;
+inline constexpr uint8_t kAim    = 2;
+inline constexpr uint8_t kRename = 3;
+inline constexpr uint8_t kTvBind = 4;
+}  // namespace cam_sync_op
+struct CameraSyncIntentPayload {
+    uint8_t op;
+    uint8_t flag;
+    uint8_t _pad[2];
+    WireKey key;
+    WireKey tvKey;
+    float   yaw, pitch, zoom;
+    char    name[32];
+};
+static_assert(sizeof(CameraSyncIntentPayload) == 112, "CameraSyncIntentPayload must be 112 bytes");
+struct CameraSyncStatePayload {
+    uint8_t op;
+    uint8_t flag;  // watch: 1=watched
+    uint8_t _pad[2];
+    WireKey key;
+    WireKey tvKey;
+    float   yaw, pitch, zoom;
+    char    name[32];
+};
+static_assert(sizeof(CameraSyncStatePayload) == 112, "CameraSyncStatePayload must be 112 bytes");
+
+// B09.8: prop switches (lamps, wall light, spotlight head, hot plate, heater) + click cue (RAW-463/467).
+struct PropSwitchIntentPayload {
+    WireKey key;
+    uint8_t desired;  // 0/1/2=toggle
+    uint8_t _pad[3];
+};
+static_assert(sizeof(PropSwitchIntentPayload) == 36, "PropSwitchIntentPayload must be 36 bytes");
+struct PropSwitchStatePayload {
+    WireKey key;
+    uint8_t state;      // 0/1
+    uint8_t playClick;  // 1 live edge, 0 join replay
+    uint8_t _pad[2];
+};
+static_assert(sizeof(PropSwitchStatePayload) == 36, "PropSwitchStatePayload must be 36 bytes");
+
+// B09.9: woodchipper client prop feed (RAW-427/719).
+struct WoodchipperFeedIntentPayload {
+    WireKey  chipperKey;
+    WireKey  propKey;
+    uint32_t propEid;
+};
+static_assert(sizeof(WoodchipperFeedIntentPayload) == 68, "WoodchipperFeedIntentPayload must be 68 bytes");
+
+// B09.9: cremator valve + prop_gascan_C fuel sync (RAW-457/610/618).
+namespace gas_op {
+inline constexpr uint8_t kValveToggle = 1;
+inline constexpr uint8_t kCanPour     = 2;
+inline constexpr uint8_t kCremator    = 3;
+inline constexpr uint8_t kCanFuel     = 4;
+}  // namespace gas_op
+struct GasolineIntentPayload {
+    uint8_t op;
+    uint8_t _pad[3];
+    WireKey key;
+    WireKey dstKey;
+};
+static_assert(sizeof(GasolineIntentPayload) == 68, "GasolineIntentPayload must be 68 bytes");
+struct GasolineStatePayload {
+    uint8_t op;      // gas_op::kCremator or gas_op::kCanFuel
+    uint8_t flags;   // cremator: bit0=pouring, bit1=isNozzleInGascan
+    uint8_t _pad[2];
+    float   amount;  // gasAmount or fuel
+    WireKey key;
+};
+static_assert(sizeof(GasolineStatePayload) == 40, "GasolineStatePayload must be 40 bytes");
+
+// B12.2: host-authored global world time dilation (time clock, RAW-137).
+struct WorldSpeedPayload {
+    float   dilation;
+    uint8_t active;
+    uint8_t _pad[3];
+};
+static_assert(sizeof(WorldSpeedPayload) == 8, "WorldSpeedPayload must be 8 bytes");
+static_assert(sizeof(WorldSpeedPayload) <= 256 - 20 - 8,
+              "WorldSpeedPayload must fit in one reliable datagram");
+
+// B12.4: client->host intent to call/toggle a cargo lift (RAW-432).
+struct CargoLiftIntentPayload {
+    WireKey liftKey;
+    uint8_t action;
+    uint8_t _pad[3];
+};
+static_assert(sizeof(CargoLiftIntentPayload) == 36, "CargoLiftIntentPayload must be 36 bytes");
+static_assert(sizeof(CargoLiftIntentPayload) <= 256 - 20 - 8,
+              "CargoLiftIntentPayload must fit in one reliable datagram");
+
+// B12.4: host->all cargo lift platform state (RAW-432/190/555/607).
+struct CargoLiftStatePayload {
+    WireKey liftKey;
+    float   platX, platY, platZ;
+    float   velZ;
+    uint8_t moving;
+    uint8_t direction;
+    uint8_t _pad[2];
+};
+static_assert(sizeof(CargoLiftStatePayload) == 52, "CargoLiftStatePayload must be 52 bytes");
+static_assert(sizeof(CargoLiftStatePayload) <= 256 - 20 - 8,
+              "CargoLiftStatePayload must fit in one reliable datagram");
+
+// B13: one-use prop or a fixed pipe identified by layout/index.
+struct EventPropIntentPayload {
+    WireKey key;
+    uint8_t kind; // 1 snowball, 2 box (action 4), 3 pipe (repair only).
+};
+static_assert(sizeof(EventPropIntentPayload) == 33);
+
+// B12.4: chair/seat sitting state (client->host, validated & forwarded by host, RAW-076/161).
+struct ChairSeatStatePayload {
+    WireKey  propKey;
+    uint32_t propEid;
+    float    relX, relY, relZ;
+    uint8_t  slot;
+    uint8_t  seated;
+    uint8_t  _pad[2];
+};
+static_assert(sizeof(ChairSeatStatePayload) == 52, "ChairSeatStatePayload must be 52 bytes");
+static_assert(sizeof(ChairSeatStatePayload) <= 256 - 20 - 8,
+              "ChairSeatStatePayload must fit in one reliable datagram");
 
 // HOST->ALL: authoritative state of a crypto mining frame (prop_miner_C).
 namespace miner_flags {
@@ -4789,6 +5266,15 @@ static_assert(sizeof(AreaTravelGoPayload) <= 256 - 20 - 8,
               "AreaTravelGoPayload must fit in one reliable datagram");
 
 // CLIENT->HOST: shovel/rake scoop of an actorChipPile_C trash pile (turnIntoScrap).
+enum class ToolUse : uint8_t { GarbageGun = 1, VacuumPile = 2, RobotPower = 3 };
+struct ToolUseIntentPayload {
+    ToolUse action;
+    uint8_t variant;
+    uint16_t seq;
+    uint32_t target;
+};
+static_assert(sizeof(ToolUseIntentPayload) == 8);
+
 struct ChipScrapAskPayload {
     uint32_t elementId;
     float    x, y, z;
@@ -5122,6 +5608,187 @@ struct VentCrawlStatePayload {
 static_assert(sizeof(VentCrawlStatePayload) == 32, "VentCrawlStatePayload must be 32 bytes");
 static_assert(sizeof(VentCrawlStatePayload) <= 256 - 20 - 8,
               "VentCrawlStatePayload must fit in one reliable datagram");
+
+// B16: host-authoritative prop verb intent (client -> host) and state (host -> all).
+enum class PropVerbKind : uint8_t {
+    ActionOption = 1,
+    PlantHarvest = 2,
+    Damage       = 3,
+    BucketEdit   = 4,
+    FireExtState = 5,
+    Nametag      = 6,
+    PhotoFlash   = 7,
+};
+
+enum class PropVerbStatus : uint8_t {
+    Accepted      = 0,
+    RefusedReach  = 1,
+    RefusedClass  = 2,
+    RefusedBounds = 3,
+    RefusedDedup  = 4,
+    RefusedOrder  = 5,
+    RefusedRole   = 6,
+};
+
+struct PropVerbIntentPayload {
+    uint32_t reqId;
+    uint32_t eid;
+    uint8_t  verb;
+    int32_t  actionIndex;
+    float    value;
+    float    value2;
+    uint8_t  flags;
+    uint8_t  classLen;
+    char     className[48];
+    uint8_t  textLen;
+    char     text[32];
+};
+static_assert(sizeof(PropVerbIntentPayload) == 104, "PropVerbIntentPayload must be 104 bytes");
+static_assert(sizeof(PropVerbIntentPayload) <= 256 - 20 - 8,
+              "PropVerbIntentPayload must fit in one reliable datagram");
+
+struct PropVerbStatePayload {
+    uint32_t reqId;
+    uint32_t eid;
+    uint8_t  actorSlot;
+    uint8_t  verb;
+    uint8_t  status;
+    int32_t  actionIndex;
+    float    value;
+    float    value2;
+    uint8_t  flags;
+    uint8_t  classLen;
+    char     className[48];
+    uint8_t  textLen;
+    char     text[32];
+};
+static_assert(sizeof(PropVerbStatePayload) == 106, "PropVerbStatePayload must be 106 bytes");
+static_assert(sizeof(PropVerbStatePayload) <= 256 - 20 - 8,
+              "PropVerbStatePayload must fit in one reliable datagram");
+
+// B17.1: Building intent (client -> host) and canonical state (host -> all).
+struct BuildingIntentPayload {
+    uint32_t reqId;
+    uint32_t pieceId;
+    uint8_t  op;
+    float    x, y, z;
+    float    pitch, yaw, roll;
+    float    matCost;
+    uint8_t  flags;
+    uint8_t  classLen;
+    char     className[40];
+};
+static_assert(sizeof(BuildingIntentPayload) == 79, "BuildingIntentPayload must be 79 bytes");
+static_assert(sizeof(BuildingIntentPayload) <= 256 - 20 - 8, "BuildingIntentPayload must fit in one reliable datagram");
+
+struct BuildingStatePayload {
+    uint32_t reqId;
+    uint32_t pieceId;
+    uint8_t  actorSlot;
+    uint8_t  op;
+    uint8_t  status;
+    float    x, y, z;
+    float    pitch, yaw, roll;
+    float    health;
+    uint8_t  flags;
+    uint8_t  classLen;
+    char     className[40];
+};
+static_assert(sizeof(BuildingStatePayload) == 81, "BuildingStatePayload must be 81 bytes");
+static_assert(sizeof(BuildingStatePayload) <= 256 - 20 - 8, "BuildingStatePayload must fit in one reliable datagram");
+
+// B17.2: Linked objects / hook release / hose / wire / weld / glue.
+struct LinkSyncIntentPayload {
+    uint32_t reqId;
+    uint32_t linkId;
+    uint8_t  op;
+    uint32_t eidA;
+    uint32_t eidB;
+    float    x, y, z;
+    float    maxDist;
+    uint8_t  flags;
+    uint8_t  keyLen;
+    char     key[40];
+};
+static_assert(sizeof(LinkSyncIntentPayload) == 75, "LinkSyncIntentPayload must be 75 bytes");
+static_assert(sizeof(LinkSyncIntentPayload) <= 256 - 20 - 8, "LinkSyncIntentPayload must fit in one reliable datagram");
+
+struct LinkSyncStatePayload {
+    uint32_t reqId;
+    uint32_t linkId;
+    uint8_t  actorSlot;
+    uint8_t  op;
+    uint8_t  status;
+    uint32_t eidA;
+    uint32_t eidB;
+    float    x, y, z;
+    float    maxDist;
+    uint8_t  flags;
+    uint8_t  keyLen;
+    char     key[40];
+};
+static_assert(sizeof(LinkSyncStatePayload) == 77, "LinkSyncStatePayload must be 77 bytes");
+static_assert(sizeof(LinkSyncStatePayload) <= 256 - 20 - 8, "LinkSyncStatePayload must fit in one reliable datagram");
+
+// B17.3: Object content & custom content policy (posters/rugs/flags/frames/3D printer/whiteboard/paper).
+struct ContentSyncIntentPayload {
+    uint32_t reqId;
+    uint32_t targetEid;
+    uint8_t  kind;
+    uint8_t  flags;
+    uint64_t contentHash;
+    uint8_t  pathLen;
+    char     path[64];
+};
+static_assert(sizeof(ContentSyncIntentPayload) == 83, "ContentSyncIntentPayload must be 83 bytes");
+static_assert(sizeof(ContentSyncIntentPayload) <= 256 - 20 - 8, "ContentSyncIntentPayload must fit in one reliable datagram");
+
+struct ContentSyncStatePayload {
+    uint32_t reqId;
+    uint32_t targetEid;
+    uint8_t  actorSlot;
+    uint8_t  kind;
+    uint8_t  status;
+    uint8_t  flags;
+    uint64_t contentHash;
+    uint8_t  pathLen;
+    char     path[64];
+};
+static_assert(sizeof(ContentSyncStatePayload) == 85, "ContentSyncStatePayload must be 85 bytes");
+static_assert(sizeof(ContentSyncStatePayload) <= 256 - 20 - 8, "ContentSyncStatePayload must fit in one reliable datagram");
+
+// B17.4-B17.6: Unified domain-routed world action (1=Bury, 2=Shot, 3=RcControl).
+struct WorldActionIntentPayload {
+    uint32_t reqId;
+    uint32_t targetId;
+    uint8_t  domain;
+    uint8_t  op;
+    float    x, y, z;
+    float    dx, dy, dz;
+    float    fval;
+    uint8_t  flags;
+    uint8_t  classLen;
+    char     className[40];
+};
+static_assert(sizeof(WorldActionIntentPayload) == 80, "WorldActionIntentPayload must be 80 bytes");
+static_assert(sizeof(WorldActionIntentPayload) <= 256 - 20 - 8, "WorldActionIntentPayload must fit in one reliable datagram");
+
+struct WorldActionStatePayload {
+    uint32_t reqId;
+    uint32_t targetId;
+    uint8_t  actorSlot;
+    uint8_t  domain;
+    uint8_t  op;
+    uint8_t  status;
+    float    x, y, z;
+    float    dx, dy, dz;
+    float    fval;
+    uint8_t  flags;
+    uint8_t  classLen;
+    char     className[40];
+};
+static_assert(sizeof(WorldActionStatePayload) == 82, "WorldActionStatePayload must be 82 bytes");
+static_assert(sizeof(WorldActionStatePayload) <= 256 - 20 - 8, "WorldActionStatePayload must fit in one reliable datagram");
 
 #pragma pack(pop)
 

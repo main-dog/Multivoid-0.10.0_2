@@ -65,9 +65,8 @@ bool ReadHashes(void* inventory, std::vector<II::Item>& recs, std::vector<uint64
     return true;
 }
 
-// The screen's drop of an item widget's entry on the canvas of a shared inventory. Everything else that files an entry in
-// an inventory (a world prop absorbed by a container, the vacuum, the loot a container spawns) is not a player's drop and
-// runs natively, as does any inventory that is not shared.
+// Host grants replay under the latch. A shared component may also call itself
+// internally, but a native ProcessEvent with no previous frame is external.
 sg::Verdict PreAddAdvanced(const sg::Call& c) {
     if (InReplay()) return sg::Verdict::Run;
     coop::net::Session* const s = LinkedSession();
@@ -78,11 +77,13 @@ sg::Verdict PreAddAdvanced(const sg::Call& c) {
     if (!screen || c.callerObject != screen) {
         // Non-UI callers outside the inventory component itself (e.g. a flashlight battery removed
         // over the canvas) must not mutate a shared container mirror locally on a client.
-        if (c.callerObject != nullptr && c.callerObject != inv) {
+        if (c.callerObject != inv) {
             uint32_t nonUiEid = 0;
-            if (SharedTargetOfInventory(inv, nonUiEid) != Target::Own) {
+            const auto target = SharedTargetOfInventory(inv, nonUiEid);
+            // Preserve native initialization before a mirror has an owner.
+            if (target == Target::Shared || (c.callerObject && target == Target::NotReady)) {
                 UE_LOGI("container_act: cancelled non-screen addItemAdvanced on shared target eid=%u (caller=%ls)",
-                        static_cast<unsigned>(nonUiEid), R::ClassNameOf(c.callerObject).c_str());
+                        static_cast<unsigned>(nonUiEid), c.callerObject ? R::ClassNameOf(c.callerObject).c_str() : L"native");
                 ShowBadReason();
                 return sg::Verdict::Cancel;
             }
@@ -159,14 +160,13 @@ void ReplayDrag(const Pending& p) {
     }
     void* source = p.source.Get();
     cv::WidgetEntry held;
-    const bool sourceValid = source && cv::ReadWidget(source, held) &&
-                             held.owner == cv::PlayerComponent() &&
+    const bool sourceValid = source && cv::IsLivePlayerWidget(source, held) &&
                              internal::PutHandHash(held.item) == p.hash &&
                              held.item.amount == p.entry.amount;
     if (!sourceValid) {
         // The inventory screen list may shift or rebuild while waiting for the host grant.
         void* const relocated = cv::FindPlayerWidget(p.entry);
-        if (!relocated || !cv::ReadWidget(relocated, held) || held.owner != cv::PlayerComponent()) {
+        if (!relocated || !cv::IsLivePlayerWidget(relocated, held)) {
             NotReplayed(p, !source ? "the item left the bag" : "the item changed");
             return;
         }

@@ -8,8 +8,10 @@
 
 namespace coop::permissions {
 
-// The action log's file name, inside the folder the caller names.
-inline constexpr wchar_t kActionLogFileName[] = L"actions.jsonl";
+// The action log's file name and rotation limit (RAW-390: rotates to actions.old.jsonl at 4 MB).
+inline constexpr wchar_t kActionLogFileName[]    = L"actions.jsonl";
+inline constexpr wchar_t kActionLogOldFileName[] = L"actions.old.jsonl";
+inline constexpr uintmax_t kActionLogMaxBytes    = 4u * 1024u * 1024u;
 
 // One admin action as the action log keeps it -- LuckPerms' record: who acted, on what, and the
 // command line that did it. The fields are LuckPerms' LoggedAction (LoggedAction.java:69-72): who
@@ -24,8 +26,10 @@ struct Action {
 // seconds, a byte that is not UTF-8 replaced (ActionJsonSerializer's keys). PURE.
 std::string ActionJson(const Action& a, int64_t timestamp);
 
-// Appends one line to `folder`/actions.jsonl, creating the folder; false when the folder cannot be
-// made or the line was not written whole.
-bool AppendAction(const std::filesystem::path& folder, const Action& action, int64_t timestamp);
+// Appends one line to `folder`/actions.jsonl, creating the folder and rotating to actions.old.jsonl
+// when the live file has reached `maxBytes` (default 4 MB). False when the folder cannot be made or
+// the line was not written whole.
+bool AppendAction(const std::filesystem::path& folder, const Action& action, int64_t timestamp,
+                  uintmax_t maxBytes = kActionLogMaxBytes);
 
 }  // namespace coop::permissions

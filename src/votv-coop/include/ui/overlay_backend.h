@@ -57,6 +57,9 @@ void EnsureTarget(const FrameTarget& t);
 // Draw ImGui's current draw data into the target's backbuffer.
 void RenderDrawData(const FrameTarget& t);
 
+// Current backbuffer / swapchain pixel extent for DPI and Vulkan resize scaling.
+bool FramebufferExtent(const FrameTarget& t, uint32_t& outW, uint32_t& outH);
+
 // ResizeBuffers bracket, called only from the DX resize detours: release backbuffer-derived state
 // BEFORE the game's resize runs; re-derive it after a successful resize. They take the RHI of the
 // seam that fired (the target's `rhi`), not the selected one. A backend without a

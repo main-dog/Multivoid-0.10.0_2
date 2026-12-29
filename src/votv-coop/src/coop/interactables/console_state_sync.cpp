@@ -483,6 +483,7 @@ void OnDeskState(const coop::net::DeskStatePayload& p) {
         coop::desk_input_sync::ApplyVisualizerModeOrDefer(sc.visualizerMode);
         // Prime the input lane's poll baselines, so the seeded values never read as local edges.
         coop::desk_input_sync::PrimeBaselines();
+        coop::desk_input_sync::RepaintCompMaxLevelOrDefer();
     }
 }
 

@@ -1,249 +1,95 @@
-# Multivoid
+# Multivoid 0.10.0_2 — Unofficial Co-op Mod for Voices of the Void (EN / RU / UK)
 
-> **Unofficial Community Port & Bugfix Fork for Voices of the Void Alpha `0.10.0_2` (`b306`)** — maintained by **[main-dog](https://github.com/main-dog/Multivoid)**.
+[![Latest Release](https://img.shields.io/github/v/release/main-dog/Multivoid-0.10.0_2?label=Download%20Latest&style=for-the-badge&color=2ea043)](https://github.com/main-dog/Multivoid-0.10.0_2/releases/latest)
+[![Game Target](https://img.shields.io/badge/VotV-Alpha%200.10.0__2-blue?style=for-the-badge)](https://github.com/main-dog/Multivoid-0.10.0_2/releases/latest)
+[![License](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)](LICENSE)
+
+> **Unofficial Community Port & Bugfix Edition (`b306`)** of **Multivoid** for **Voices of the Void Alpha `0.10.0_2`** — maintained by **[main-dog](https://github.com/main-dog/Multivoid-0.10.0_2)**.
 >
-> **Original project & license:** This fork is built directly on **[VOTV-MP/Multivoid](https://github.com/VOTV-MP/Multivoid)** by **Pelmentor** and Multivoid contributors (MIT License — see [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)), using the `0.10` port branch (`0.10-combined`, commit `615e7f44`) by **[petmav/Multivoid](https://github.com/petmav/Multivoid)**. Full upstream commit history is preserved; this is an unofficial derivative fork, not affiliated with the original authors.
->
-> **Downloads:** Grab the latest pre-built package from [main-dog/Multivoid Releases](https://github.com/main-dog/Multivoid/releases).
->
-> **Changes on top of `petmav/Multivoid` (`0.10-combined` `615e7f44`):**
-> - **VOTV `a0.10.0_2` compatibility (`exe 0x6af4b3e1`, `pak b7b8be54...`):** updated build identity, renumbered `flashlight`/`fire` input actions, `lib_C::addHint` `duration` parameter fix, and `fingerprints_0.10.0_2.inc` (`Status: HEALTHY`, 625/632 class rows match, 70/70 any-class, 0 problem rows).
-> - **Microwave sync (`prop_microwave_C`):** host-authoritative start/timer/light/hum/turntable/ding sync for both host and clients (`MicrowaveActionIntent` / `MicrowaveState`).
-> - **Christmas / New Year & seasonal events + monster fixes:** `prop_xmastree_C`, `npc_krampus_C`, `tomtenisse_C`, `snowman_C` allowlist & client presentation, `holidayFlags` sync, `Update Season` crash fix, `npc_funguy_C` client visibility fix, and updated `a0.10.0_2` `EntryPoint` offsets (`npc_zombie_C`, `easter_hunt`, `halloweenMaster_C`).
-> - **Crypto mining frame (`prop_miner_C`) GPU-loss fix:** host-authoritative upgrade/claim sync (`MinerActionIntent` / `MinerState`), client capacity pre-check (never destroys held GPU when full), host hand verification & single-consume tracking with refund on failure/race, and stale save-record isolation (`DeclareClassOwnedElsewhere`).
-> - **Console monitors, Krampus visibility & pause menu exit fixes:** automatic repair of all-zero `color_panel*` in `settings.sav` (`panel_color_fix`) restoring amber/orange/green console displays; `SetOwnerToLocalPlayer` in `npc_mirror_brain` so `npc_krampus_C` and `insomniac_C` (`bOnlyOwnerSee = true`) render visibly on clients; and co-op `lib_C::getEvent` bypass in `run_end_travel` so pause menu Main Menu / Exit works during active events (single-player and Save disable untouched).
-> - **Regular Kerfur (`p_kerfus_C`) & 12 community bugfixes (`b293`, protocol `292 -> 293`):** routed Kerfur hint feedback (`"Kerfur cannot find broken server"`, `"This kerfur is active"`) to the requesting client via `requester_feedback::Scope` and synced client petting `meowanim` face/audio (`pets` capped at `49` on clients so host owns the explosion easter egg); refused sub-level travels (`#380`, e.g. `sl_caves`) while restoring blanked `GameInstance.slotName` and cleaning up black-screen/trip actors; fixed Living Erie Plush / hand-mirror duping & save exclusion (`#435`), raised prop wire record limit to 32 KB for zip drives & large props (`#377`), released terminal occupancy on ragdoll/death (`#61`), restored pocketed drive racks (`#192`) and reaped raced take ghost drives (`#210`), added automatic refunds on dropped client shop orders (`#448`), made `coop_backup` atomic via `_partial` promotion (`#446`), recovered from quarantined corrupt player profiles (`#447`), hardened float config validation against `NaN` (`#453`), added PC Components breaker reach tokens (`#432`), and guarded drone sack rehook/destroy (`#160`).
-> - **Synchronized co-op caves (`untitled_1 <-> sl_caves`), `#404` shovel dupe & `#185` Gamer/colour Kerfur fixes (`b294`, protocol `293 -> 294`):** replaced the cave blocker with host-authoritative group travel (`area_travel_sync`, `AreaTravelIntent`/`AreaTravelGo`), canonical isolated `areas/caves.sav` slot handling so both peers spawn cleanly inside `sl_caves` without `untitled_1` prop bleed or void falls, MV-H34 replay credits for unlimited round-trips, client return placement beside the host/cave entrance, disallowed sub-level refusal before `save`/`createAreaSlot`, and `run_end_travel` `loadedSlotName` restore; synced shovel/rake trash pile scooping (`#404`, `chip_scrap_sync`, `ChipScrapAsk`); fixed invisible/black Gamer Kerfur Omega and synced custom-colour Kerfur picks (`#185`, `kerfur_color_sync`, `KerfurColorState`/`KerfurColorIntent`, 30 Hz client rainbow paint); and verified 5 new `a0.10.0_2` fingerprint rows plus all 5 lazy-loaded `0.9.0n` classes.
-> - **Stage 1 live-verified fixes & stability/security hardening (`b295`, protocol `294 -> 295`):** completed live-verified saves & profiles (`B01` 6/6: `#446` backup key exclusion, `#447` profile quarantine, Cyrillic/area slots, `2,269`-item & nested backpack rejoin, `5 mm` keyless twin matching, accurate guest save indicator), drives/containers/drone (`B02.1` `#192`, `B02.2` `#210` take race, `B02.3` `#377` transparent deflate up to 512 KB & per-subclass floppy CDOs, `B02.6` `#160` atomic drone freeze/sack sync), and caves/session lifecycle (`B05.2`–`B05.8`: mid-travel join, mirror cleanup fixing `0x2c341ff`, boot/save race, `#380` puppet & Insomniac refusal, Backrooms/black-screen recovery, 150 ms `HostStopped` flush so guests get `MV-H25`, and `flesh rain` join/rejoin at 160 ms RTT); plus `B02.4`–`B02.5`, `B03` lifetime/thread/Vulkan hardening, and `B04` UDP port probe, liquid spill allowlist, identity/cheat/permission/moderation guards.
-> - **Full Stages 2–4 co-op sync, performance, RU/UK localization & new systems (`b306`, protocol `295 -> 306`):**
->   - **Protocol, hooks & caves (`B06`, `b296`):** 16-bit `ReliableKind` header (removing the 255-kind ceiling), expanded hook/watcher limits, safe ground placement for cave-exit inventory overflow + host position recovery, wall-attachment race protection, Kerfur throw sync, and 5 lazy-loaded `a0.10.0_2` fingerprint rows.
->   - **Grab, physics, trash & cleaning tools (`B07`, `b297`):** pinned-prop grab refusal, 49+ simultaneous physics bodies & fence collision recovery, reused-key safety, `prop_garbageClump_C` & mixed trash piles, `#404` shovel/rake scooping across all 4 pile subclasses, 16-bucket pile resync, and `ToolUseIntent` (garbage gun, vacuum, Roomba / Roomba MX, physgun, gravity gun).
->   - **Hand items, miner & economy (`B08`, `b298`):** identical-class hand switching + pre-intent `HandItem` flush, miner `extinguishfire` sync & dead-in-flight GPU refunds, authoritative coin-gun returns, `EconomyIntent` (ATM withdrawal/deposit, persisted one-time achievement payouts, derived vending machines & hand coins), and zero-timeout hand-held fuse/transformer upgrades with refunds.
->   - **Base devices, signals & power (`B09`, `b299`):** text-input PTT gating, stale occupancy cleanup, per-dish SAT routing, `DeviceKeyHash` addressing for 54 serverboxes/floppies, `discbox_sync`, `radar_mods_sync`, `poster_sync`, `ConsoleAlert`, `laptop_parts_sync`, `desk_short_sync`, `power_devices_sync` (chargers/generator/jumper cables/cord sockets), `oven_progress` merge & `kitchen_appliance_sync` (mini-oven/BBQ), `cover_sync` & `child_break_sync`, `camera_sync` & `prop_switch_sync`, and `gasoline_sync` (cremator valve/fuel + woodchipper).
->   - **ATV & passengers (`B10`, `b300`):** 228-byte ATV state with 3 suspension bodies & zero-warp `teleportVehicleAdvanced` correction, anti-dupe part/spare-wheel handling, seat race & 4-seat passenger sync (`jump` keybind), and temporary 2nd ATV for 5+ players (`net.second_atv_players`, `ignoreSave`).
->   - **NPCs, Kerfur & Erie (`B11`):** Krampus first-hit target & visibility fix, Insomniac `alpha` late-join sync, Living Erie Plush pre-spawn hand attachment & save exclusion (`#435`), Erie quest/burial/forms, Gamer Kerfur rainbow across cave travel, Wolfgang brood, multi-viewer mannequin gaze freeze, incremental roach/burger swarm, `Poolwalker` pose sync, `kerfusPossessor_C` authority, and `IsKillerWisp` subclass walk.
->   - **Player, sleep, vitals & seats (`B12`, `b301`):** client/host death & revive camera fade, crouch state/footsteps, `net.sleep_all` + `WorldSpeed` sync + nightmares, `hunger_share` false-off fix + shower sync + isolated burger hallucinations, and movable chair carry (`ChairSeatState`) + `CargoLiftIntent/State`.
->   - **World, weather & events (`B13`, `b302`):** 117-event schedule audit, 12-egg Easter hunt hand-in, Halloween pumpkin counter, `dreamer_dreambase_C` + 96-leaf spill queue, 1024-prop anti-gravity + ship cloak/light/audio, Boar War / Day-44 tank / story events (Soltomia, Picnic, Grays, Obelisk, Rozital Hole, Tower ship), Black Fog eye rejoin & clock sync, `alienJump` prank, fog phase & negative-time sync, basement flood & 9-pipe repair (toolbox + duct tape), and salt rocket launch sync.
->   - **Voice, UI, media & RU/UK localization (`B14`, `b303`):** spatial voice silence without valid body/world, 7-component desk audio attenuation & remote 3D device audio, non-stealing TV channels & remote range, non-destructive `panel_color_fix`, chat burst hold queue, skin-change chat toggle, PTT keybind capture, live mid-session nickname updates (`NickChange`), DPI/Vulkan nameplate mapping, server browser filters, and built-in complete **Russian (`ru`)** & **Ukrainian (`uk`)** UI packs (727/727 entries each with Slavic 3-form plurals).
->   - **Performance & diagnostics (`B15`, `b304`):** ISO-8601 log timestamps & background flusher, 4 MB `actions.jsonl` rotation, compact `SnapshotCensus` (0 omitted classes), fast `object_index` queries, NPC rest suppression + distance-based mirror pacing (30 m / 80 m), 30 ms pose batching, and 100 ms nameplate raycast cache.
->   - **Prop verbs, fluids, cleaning & new sync systems (`B16`–`B17`, `b305 -> b306`):** unified host-authoritative `PropVerbIntent/State` (MRE/soap/cheese/consumables, workbenches, smoke detector, nametags, plants/rituals), monotonic fire-extinguisher drain & `bucket_sync`, `grime_sync` load-tail guard, window stroke bounds reach check, `grime_poo_C`/`grime_blood2_C` spills, `waspSwarm_C` hive allowlist; plus `BuildingIntent/State` (`wallFixer_fix`, poster alignment), `LinkSyncIntent/State` (hook release + 2-hop cluster claims), `ContentSyncIntent/State` (path-traversal guard + laptop canonical-first fix), mound digging & ore veins (`bury_sync`), 15-class projectile `shot_sync` with `>=45 cm` muzzle clearance, and exclusive RC drone/sled leases (`rc_control_sync`).
+> **Website / Download Page:** **[main-dog.github.io/Multivoid-0.10.0_2](https://main-dog.github.io/Multivoid-0.10.0_2/)** · **Releases:** **[GitHub Releases](https://github.com/main-dog/Multivoid-0.10.0_2/releases)**
+
+Multivoid adds drop-in multiplayer co-op (up to **8 players**, LAN / Direct IP / Radmin VPN / Hamachi) to **Voices of the Void Alpha `0.10.0_2`** without modifying original game files. This build (`b306`, protocol `306`) ships extensive co-op sync fixes across **17 audit blocks (`B01`–`B17`)**, frame-rate and network optimizations, and built-in **Russian (`ru`)** & **Ukrainian (`uk`)** UI translations (727/727 strings each).
 
 ---
 
-> **Multiplayer for Voices of the Void.**
-> A mod that adds drop-in co-op to a single-player UE4.27 game —
-> **no original game files are modified**.
-
-[![Join the Discord](https://img.shields.io/badge/Discord-join%20the%20community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/bA6tGBvGMN)
-[![Support on Boosty](https://img.shields.io/badge/Boosty-support%20the%20project-FF7C00?style=for-the-badge)](https://boosty.to/pelmentor)
+## Quick Info
 
 | | |
-|--|--|
-| **Install** | [**Multivoid on Thunderstore**](https://thunderstore.io/c/voices-of-the-void/p/Pelmentor/Multivoid/) — through r2modman or the Thunderstore Mod Manager, which set the loader up for you ([other routes](docs/install.md)) |
-| **Current build** | the newest `.zip` on the [Releases page](https://github.com/VOTV-MP/Multivoid/releases) (dev prereleases; the zip name and the in-game banner carry the identity) |
-| **Game target** | Voices of the Void Alpha **0.10.0_2** |
-| **Status** | Alpha — dev prereleases published for testing; no stable release yet |
-| **Players** | up to **8** (host + 7) |
-| **Platform** | Windows · UE4.27 · LAN + Internet |
-| **Website** | [multivoid.dev](https://multivoid.dev) |
-| **Community** | [Discord](https://discord.gg/bA6tGBvGMN) — chat about the project, ask questions, report bugs |
-| **Support** | [Boosty](https://boosty.to/pelmentor) — **the mod is free and always will be**; this covers the master-server VPS and the tooling bill |
+|---|---|
+| **Download (Windows)** | [**Multivoid-0.10.0_2-b306-win64.zip**](https://github.com/main-dog/Multivoid-0.10.0_2/releases/latest) |
+| **Game version** | Voices of the Void Alpha **0.10.0_2** (`exe 0x6af4b3e1`) |
+| **Current build** | **`b306`** (host and all clients must match `b306`) |
+| **Players** | Up to **8** (host + 7 clients) |
+| **Connection** | Direct IP / LAN / VPN (default port **UDP `47621`**) |
+| **Built-in UI languages** | English (`en`), Русский (`ru`), Українська (`uk`), 中文 (`zh_CN`) |
+| **Platform** | Windows x64 · UE4.27 · UE4SS / r2modman (`unreal_shimloader`) |
 
 ---
 
-## What works today
+## Installation / Установка
 
-- **LAN and Internet sessions** — one host, up to seven clients; direct IP or the built-in
-  **server browser** backed by the official master server (NAT traversal via signaling + TURN).
-  Lobbies advertise `game + build`; a mismatched peer is refused before joining, and old cohorts
-  keep playing together — updates are never forced.
-- **Visible remote players** — full body, IK feet, per-player skins, animated locomotion, ragdolls,
-  floating nameplates with nickname and ping, text chat, 3D positional **voice chat**.
-- **Join at any time** — a connecting client receives the host's full world state, and joining
-  mid-event, mid-download or mid-drive is handled per system, never "don't join during X".
-- **Synced world** — physics props (pickup, carry, throw, per-grab authority, identity that survives
-  saves and rejoins), piles and trash collection, NPCs and creatures (host-simulated, including the
-  kerfur prop-to-NPC cycle), world events, weather, doors, lights, switches, keypads, terminals,
-  sleep, damage, the ATV, and world props that change over time (the host owns the clock).
-- **The signal-processing pipeline** — dish control, ping, signal catch, downloads, decoding, the
-  playback deck, drives and racks, the laptop, and the meadow signal database: one authority per
-  axis, with the desk's audio feedback mirrored to observers.
-- **Infrastructure** — ships as a standard UE4SS mod folder with **zero imports from UE4SS** (the
-  reflection, hooks, transport and UI are the mod's own); an official master server for the lobby
-  list, signaling and an informational update check.
+### English
+1. Download the latest `Multivoid-0.10.0_2-b306-win64.zip` from **[Releases](https://github.com/main-dog/Multivoid-0.10.0_2/releases/latest)** and extract it to any folder.
+2. Run PowerShell in the extracted folder:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install.ps1
+   ```
+3. Enter the path to your `WindowsNoEditor` folder (where `VotV.exe` is located).
+4. Launch `VotV.exe` — a **Multiplayer** button appears in the main menu.
+5. **Back up `%LOCALAPPDATA%\VotV\Saved`** before playing. Host and all joining friends must run the exact same build (`b306`).
 
-The per-system answer to "how far along is it" is [docs/status.md](docs/status.md). There is
-deliberately no single "N% done" figure: a co-op mod is finished system by system.
+*(Alternative manual install & troubleshooting: [docs/install.md](docs/install.md).)*
 
-## How it works
+### Русский / Українська
+1. Скачайте свежий архив `Multivoid-0.10.0_2-b306-win64.zip` со страницы **[Релизов](https://github.com/main-dog/Multivoid-0.10.0_2/releases/latest)** и распакуйте в любую папку.
+2. Откройте PowerShell в распакованной папке и выполните:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install.ps1
+   ```
+3. Укажите путь к папке `WindowsNoEditor` (где лежит `VotV.exe`).
+4. Запустите `VotV.exe` — в главном меню появится кнопка **Multiplayer / Мультиплеер**. Язык интерфейса мода (`ru` / `uk` / `en`) встроен и переключается в настройках мода.
+5. Перед игрой сделайте резервную копию `%LOCALAPPDATA%\VotV\Saved`. У хоста и всех друзей должна быть одинаковая сборка **`b306`**. Порт прямого подключения (LAN / Radmin VPN / Hamachi): **UDP `47621`**.
 
-VOTV runs on Unreal Engine 4.27. The mod is one DLL in a standard UE4SS mod folder
-(`Mods\Multivoid\dlls\main.dll` + `enabled.txt`). UE4SS, or r2modman's unreal-shimloader, only
-*loads* it: the DLL imports nothing from it. The mod resolves the engine's reflection primitives
-with its own signatures, drives the game's own classes and functions through reflection, and hooks
-where reflection cannot see. No asset edits, no repacked paks.
+---
 
-Transport is GameNetworkingSockets: 13 unreliable pose and state streams, a voice stream beside
-them, and one reliable ordered channel whose payloads are 286 message kinds. Each machine's engine
-re-derives animation, physics and rendering from the streamed state. The host is authoritative for
-world state, randomness and NPC simulation; a client acts by naming an intent that the host
-performs.
+## What Is Fixed & Added in This Edition (`b292` → `b306`)
 
-The code splits along one principle: `src/votv-coop/src/ue_wrap/` wraps the engine and holds no
-gameplay; `src/votv-coop/src/coop/` holds gameplay and network and reaches the engine only through
-the wrapper. [docs/architecture.md](docs/architecture.md) is the one-read overview and
-[docs/code-map.md](docs/code-map.md) says where every concept lives.
+Built on top of **[petmav/Multivoid](https://github.com/petmav/Multivoid)** (`0.10-combined`, commit `615e7f44`) and **[VOTV-MP/Multivoid](https://github.com/VOTV-MP/Multivoid)** (MIT License):
 
-## Versioning
+- **VOTV `a0.10.0_2` compatibility & 16-bit protocol (`B06`, `b292`–`b306`):** updated build identity, input actions, `fingerprints_0.10.0_2.inc` (1,002 verified fact rows, `0` problem rows), and widened `ReliableKind` to `uint16_t`.
+- **Saves, profiles & caves (`B01`, `B05`, `B06`):** atomic `coop_backup` without key leaks (`#446`), corrupt profile quarantine (`#447`), Cyrillic/UTF-8 slot names, 2,269-item & nested backpack rejoin, `5 mm` keyless twin matching, synchronized co-op caves (`untitled_1 <-> sl_caves`) with safe ground placement for cave-exit inventory overflow, Backrooms recovery, `#380` boundary/puppet/Insomniac guards, instant `HostStopped` (`MV-H25`) flush, and mid-`flesh rain` join/rejoin.
+- **Drives, containers, drone & physics (`B02`, `B07`):** drive rack pocket preservation (`#192`), simultaneous drive pickup anti-dupe (`#210`), transparent deflate up to 512 KB (`#377`), atomic drone freeze & cargo/sack sync (`#160`), pinned-prop grab rejection, 49+ simultaneous physics bodies, `#404` shovel/rake across all 4 trash pile subclasses, `prop_garbageClump_C`, 16-bucket pile resync, and cleaning tools (`garbageGun`, `vacuum2`, `Roomba` / `Roomba MX`, `physgun`, `gravitygun`).
+- **Hand items, crypto miner & economy (`B08`):** identical-class hand switching + pre-intent `HandItem` flush, crypto miner GPU-loss & overheat `extinguishfire` sync with refunds, coin-gun refusal return, ATM deposit/withdrawal, persisted one-time achievement payouts, derived vending machines & hand coins, and zero-timeout hand-held fuse/transformer upgrades with refunds.
+- **Base devices, signals & power (`B09`):** text-input PTT gating, stale occupancy cleanup, per-dish SAT routing, stable `DeviceKeyHash` across 54 serverboxes/floppies, `discbox`, `radar_mods`, `poster`, `laptop_parts`, `desk_short`, `power_devices` (chargers/portable generator/jumper cables/sockets), microwave/oven/mini-oven/BBQ sync, generator doors/covers, cameras, switches, and cremator/woodchipper fuel sync.
+- **ATV & passengers (`B10`):** 228-byte ATV state with 3 suspension bodies & zero-warp `teleportVehicleAdvanced` correction, anti-dupe wheels/parts/spare tire, seat race & 4-seat passenger sync (`jump` keybind), and optional temporary 2nd ATV (`net.second_atv_players`, `ignoreSave`) for 5+ players.
+- **NPCs, Kerfur & Living Erie (`B11`):** Krampus first-hit target & visibility fix, Insomniac `alpha` late-join sync, Living Erie Plush pre-spawn hand attachment & save exclusion (`#435`), Erie quest/burial/forms, regular Kerfur petting/hints, Gamer/custom-color Kerfur (`#185`) rainbow across cave travel, Wolfgang brood, multi-viewer mannequin gaze freeze, incremental roach/burger swarm, `Poolwalker` pose sync, and `kerfusPossessor_C` authority.
+- **Player, sleep, vitals & seats (`B12`):** client/host death & revive camera fade, crouch state/footsteps, `net.sleep_all` collective sleep speedup + nightmares, `hunger_share` fix, shower sync, isolated burger hallucinations, movable chair carry (`ChairSeatState`), and cargo lift intent routing.
+- **World, weather & events (`B13`):** 117-event schedule audit, 12-egg Easter hunt hand-in, Halloween pumpkins, `dreamer_dreambase_C` + 96-leaf queue, 1,024-prop anti-gravity + ship cloak/light/audio, Boar War / Day-44 tank / story events (Soltomia, Picnic, Grays, Obelisk, Rozital Hole, Tower ship), Black Fog eye rejoin & clock sync, `alienJump` prank, fog phase & negative-time sync, basement flood & 9-pipe repair (toolbox + duct tape), and salt rocket launches.
+- **Voice, UI, media & RU/UK localization (`B14`):** spatial voice silence without valid body/world, 7-component desk audio attenuation & 3D remote device audio, non-stealing TV channels & TV remote range, non-destructive console color repair (`panel_color_fix`), chat burst hold queue, PTT keybind capture, live mid-session nickname updates, DPI/Vulkan nameplate mapping, server browser filters, and embedded **Russian (`ru`)** & **Ukrainian (`uk`)** UI packs (727/727 entries each).
+- **Performance & new sync systems (`B15`–`B17`):** ISO-8601 logs with background flusher, 4 MB `actions.jsonl` rotation, compact `SnapshotCensus`, fast `object_index` queries, NPC rest suppression & distance-based mirror pacing (30 m / 80 m), 30 ms pose batching, 100 ms nameplate trace cache; plus unified prop verbs, monotonic fire-extinguisher & `bucket_sync`, `grime_sync` guard, `waspSwarm_C`, `BuildingIntent/State`, `LinkSyncIntent/State` (hook release + 2-hop cluster claims), `ContentSyncIntent/State` (path-traversal guard + laptop canonical-first fix), mound digging & ore veins (`bury_sync`), 15-class projectile `shot_sync` (`>= 45 cm` muzzle clearance), and RC drone/sled leases.
 
-The version identity is the pair **(game version, build number)**: `Multivoid 0.10.0 b<N>` in the
-in-game banner, in the DLL's own version resource, and in the release tag. The game target bumps
-when the mod adapts to a new VOTV build; the build number is the wire-protocol revision and bumps
-with every release and every wire change. The zip is named `Pelmentor-Multivoid-<major>.<minor>.<N>.zip` because
-mod managers require a numeric `major.minor.patch`; it is the same pair, not a third axis. Join
-compatibility is byte-equality on the pair, per lobby. Source of truth:
-[`src/votv-coop/CMakeLists.txt`](src/votv-coop/CMakeLists.txt).
+---
 
-## Quick start
+## Architecture & Building from Source
 
-### For players
+Multivoid ships as a standalone UE4.27 C++ DLL (`Mods\Multivoid\dlls\main.dll` + `enabled.txt`) with **zero runtime imports from UE4SS**. Transport is GameNetworkingSockets: 13 unreliable pose and state streams, a voice stream beside them, and one reliable ordered channel whose payloads are 286 message kinds.
 
-> **There is no stable release yet.** Every build on the [Releases page](https://github.com/VOTV-MP/Multivoid/releases)
-> is a dev build, and everyone playing one is a tester. Expect bugs, and please report them on
-> [Discord](https://discord.gg/bA6tGBvGMN); good reports get credited. What to attach:
-> [docs/install.md](docs/install.md).
-
-One zip, two ways to install it: through **r2modman** (recommended; it sets up the loader itself)
-or manually into the game's UE4SS `Mods\` folder. Launch, and a **Multiplayer** button appears in
-the main menu. No port forwarding needed. Full steps, updating, troubleshooting and uninstalling:
-[docs/install.md](docs/install.md).
-
-### For developers
-
-[BUILDING.md](BUILDING.md) covers the local toolchain and building via GitHub Actions from a fork
-(no local toolchain needed). [CONTRIBUTING.md](CONTRIBUTING.md) is the rulebook: the rules a change
-must respect, how it is tested, and the shape a commit and a doc must have.
+- **Docs index:** [`docs/README.md`](docs/README.md) · **Architecture:** [`docs/architecture.md`](docs/architecture.md) · **Code map:** [`docs/code-map.md`](docs/code-map.md)
+- **Build guide:** [`BUILDING.md`](BUILDING.md) · **Contributing:** [`CONTRIBUTING.md`](CONTRIBUTING.md)
 
 ```powershell
 cmake -B build/votv-coop -S src/votv-coop -G "Visual Studio 16 2019" -A x64
 cmake --build build/votv-coop --config Release
 ```
 
-## Repository layout
-
-| Path | What |
-|--|--|
-| [`docs/`](docs/README.md) | **Start here** — the documentation index |
-| [`src/votv-coop/`](src/votv-coop/) | The mod: `ue_wrap` / `coop` / `ui` / `harness` / `loader` |
-| [`server/`](server/) | The master server and the signaling relay, in Rust |
-| [`reference/`](reference/) | Vendored read-only references (UE4SS, MTA:SA) |
-| `Game_<version>_HOST*/` | Local game installs. **Gitignored** — never committed |
-
-## Roadmap
-
-The long-term arc, in order; each phase gates the next ([docs/roadmap.md](docs/roadmap.md)):
-
-| # | Phase | Status |
-|--|--|--|
-| 1 | **Functional co-op** — deep sync of VOTV's systems on the mod's own substrate | **in progress (current)** |
-| 2 | **The arbiter** — per-element authority moves into a separate, engine-free server process; the host's game becomes an ordinary client of it | planned |
-| 3 | **Sandbox mode** — VOTV's sandbox rules as an explicit, portable "mode" layer | planned |
-| 4 | **Scripting substrate** — a sandboxed runtime over the engine and co-op APIs | planned |
-| 5 | **Mode rules in script** — the co-op and sandbox rule sets as the first two resources; the C++ core stays native | planned |
-| 6 | **Resource system** — custom modes and plugins as one mechanism | planned |
-| 7 | **Dedicated server** — 24/7 hosting with no live player required | planned |
-| 8 | **Resource infrastructure** — client-side resource download, sandboxing, public server browser | planned |
-
-## Credits
-
-Multivoid is written and directed by one person (Pelmentor) with heavy use of AI coding tools:
-direction, architecture, testing and every release decision are mine; much of the code was written
-with Claude. The full commit history is public, so you can judge the process as well as the result.
-
-Everything else in it came from outside, as code, reports or review. If it changed the mod, it gets
-a row; the full ledger is [docs/credits.md](docs/credits.md).
-
-| Who | Kind | Contribution | Landed |
-|--|--|--|--|
-| **Pelmentor** | code | Architecture, direction, releases — the whole mod | 831 commits |
-| **Claude** (Anthropic) | code | Implementation, across the whole mod | 1,367 commits |
-| **Tarangok** | code | KO respawn, live skin preview, held-prop visibility, container extraction | 5 commits |
-| **hediiiqq** | code | Dish mirror interpolation | 1 commit |
-| [**arigalit**](https://github.com/arigalit) | code · report | ATV seat contention ([#9](https://github.com/VOTV-MP/Multivoid/pull/9)); join-time prop-count divergence; the grappling-hook lane ([#16](https://github.com/VOTV-MP/Multivoid/pull/16)); the drone timer, desk ping, sleeping bag, notebook, revive fire, cord plug and coffee machines ([#50](https://github.com/VOTV-MP/Multivoid/pull/50)); the Geom Octa in the NPC lane ([#48](https://github.com/VOTV-MP/Multivoid/pull/48)); an admin's crematorium order ([#57](https://github.com/VOTV-MP/Multivoid/pull/57)) | 15 commits · unreleased |
-| [**huoyan1231**](https://github.com/huoyan1231) | code · report | CI and automated builds; the b125 host-log pack | 2 commits · b134 |
-| **Marlore** | code · report | Nine symptoms in the trash carry ([#29](https://github.com/VOTV-MP/Multivoid/pull/29)); four were real and are fixed at the root | 6 commits · unreleased |
-| [**archhn0madd**](https://github.com/archhn0madd) | code | Rejoin without a relaunch — the boot poll answered from the dying world | 1 commit |
-| [**Wigard**](https://github.com/wigarddev) | code | A guest of a sandbox host came up in story ([#32](https://github.com/VOTV-MP/Multivoid/pull/32)), then ten more lanes from the VS 2022 link fix to the drone console ([#30](https://github.com/VOTV-MP/Multivoid/pull/30)-[#40](https://github.com/VOTV-MP/Multivoid/pull/40)) | 13 commits · unreleased |
-| [**Shinobu2**](https://github.com/Shinobu2) | code | About twenty lanes in one request ([#45](https://github.com/VOTV-MP/Multivoid/pull/45)), adopted lane by lane | 23 commits · unreleased |
-| [**Slintchen**](https://github.com/Slintchen) | code | The mod's UI in the player's language ([#41](https://github.com/VOTV-MP/Multivoid/pull/41)): the Chinese pack and the translator's guide | 1 commit, 2 co-authored · unreleased |
-| [**AwazonDotCom**](https://github.com/AwazonDotCom) | code | A floppy row that lost its line breaks on a client, and a drive rack written by two lanes ([#53](https://github.com/VOTV-MP/Multivoid/pull/53)) | 2 commits · unreleased |
-| [**gust138**](https://github.com/gust138) | code | A drive box changed twice that lost its last change, and a client's coin pickup credited before the host agreed ([#64](https://github.com/VOTV-MP/Multivoid/pull/64)) | 5 commits |
-| [**Ghezra**](https://github.com/Ghezra) | code | A puppet's body shadowing its own flashlight ([#71](https://github.com/VOTV-MP/Multivoid/pull/71)), an empty battery that left the light on for the others ([#79](https://github.com/VOTV-MP/Multivoid/pull/79)), a link fix ([#66](https://github.com/VOTV-MP/Multivoid/pull/66)), the desk's signal view settings for every peer ([#81](https://github.com/VOTV-MP/Multivoid/pull/81)), a dish's whole slew sound on a client ([#82](https://github.com/VOTV-MP/Multivoid/pull/82)), the host's saves announced to every player ([#69](https://github.com/VOTV-MP/Multivoid/pull/69)), spills every peer sees ([#74](https://github.com/VOTV-MP/Multivoid/pull/74)), the vent crawler's break-in on every screen ([#78](https://github.com/VOTV-MP/Multivoid/pull/78)), one holder per prop ([#68](https://github.com/VOTV-MP/Multivoid/pull/68)), a can's lid and contents on every copy ([#67](https://github.com/VOTV-MP/Multivoid/pull/67)), a food's one author ([#76](https://github.com/VOTV-MP/Multivoid/pull/76)), one set of ambient creatures ([#83](https://github.com/VOTV-MP/Multivoid/pull/83)), every plant the host's ([#80](https://github.com/VOTV-MP/Multivoid/pull/80)), a woodchipper's fuel and switch the host's on every peer ([#88](https://github.com/VOTV-MP/Multivoid/pull/88)), a disc full of server data crossing between peers and a client's module row bought by the host ([#86](https://github.com/VOTV-MP/Multivoid/pull/86)), a toolgun's freeze and make-static the host's ([#85](https://github.com/VOTV-MP/Multivoid/pull/85)); a walking mannequin every peer rolled and drove by itself, and that froze on anyone's gaze ([#84](https://github.com/VOTV-MP/Multivoid/pull/84)) | 20 commits · unreleased |
-| [**ElvardFIC**](https://github.com/ElvardFIC) and [**AquaFishhh**](https://github.com/AquaFishhh) | code | The shape of the food lane, from Watchers of the Void: the host as a food's one author, a client's bite as an intent ([#76](https://github.com/VOTV-MP/Multivoid/pull/76)) | food lane |
-| **Moddy** (Discord) | review · design | The architecture and documentation reviews that became the UE4SS move and the repository cleanup; design published for [Relay](https://github.com/modestimpala/Relay) ([Thunderstore](https://thunderstore.io/c/voices-of-the-void/p/Moddy/Relay/)), Moddy's Blueprint networking API for VOTV: the watch surface, readable join reasons and stable codes, host-edge protections, save records as spawn payloads, the hook-override note | b122 · b143 · b160 · b161 |
-| **SentientYeet** | review | The substrate critique that re-opened the loader decision | b143 |
-| **Violet** (Discord) | report | ~9 FPS for a friend joining on Linux — five separate defects behind it | b134 |
-| **decodinatorX** ([#5](https://github.com/VOTV-MP/Multivoid/issues/5)) | report | Couldn't type `sv.request` at the SAT console — `T` kept opening chat | b133 |
-| **gediao** (Discord) | report | The b125 host-log pack, with huoyan1231 | b134 |
-| **doctaaaaa** | report | A ten-item field pack on the released build; four landed on open work, the floppy-disc pair root-caused | b150 · root-caused, unreleased |
-| **SirWilliam** (Discord) | report | Rejoining a session requires fully relaunching the game | fixed, unreleased |
-| **thewittyrobin** | report | Doors that never open for the other peer, twice ([#17](https://github.com/VOTV-MP/Multivoid/pull/17), [#18](https://github.com/VOTV-MP/Multivoid/pull/18)) — one real defect, root-caused | root-caused, unreleased |
-
-Prior art this project learned from, with thanks:
-
-| Project | What it gave Multivoid |
-|--|--|
-| [MTA:SA](https://github.com/multitheftauto/mtasa-blue) (GPLv3, vendored read-only) | The architectural precedent: the parallel class hierarchy, per-element syncers, the keysync shape, host-authoritative AI. Multivoid follows MTA's shapes deliberately; no MTA code is copied. |
-| [RE-UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) (MIT) | The UE4 modding substrate this project stands on: its reflection algorithms are ported with attribution in the source, it is the everyday development tool, and it is the loader the shipping mod runs under. The mod imports nothing from it. |
-| [MinHook](https://github.com/TsudaKageyu/minhook) (MIT) | The x64 trampoline hooking engine (vendored). |
-| **VoidTogether** | The first multiplayer attempt for VOTV, useful to read while designing this one. No VoidTogether code is in Multivoid; two ideas came from studying it and are cited in the source where they are used (the nickname sanitizer, the nameplate styling comparison). |
-| [Dear ImGui](https://github.com/ocornut/imgui) (MIT), [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets) (BSD), [Opus](https://opus-codec.org/) (BSD), [FreeType](https://freetype.org/) (FTL), [miniaudio](https://miniaud.io/) (MIT/public domain) | Vendored libraries: UI, transport, voice, text rendering, audio. |
-
-## Legal
-
-This is a **hook-only mod**: its code contains **no Voices of the Void code or assets**. You must
-own a legitimate copy of the game to use it. The repository is licensed under the
-**MIT License** (see `LICENSE`); the full license texts of every statically linked or embedded
-component ship in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md), inside the release zip as
-well. The optional starter-skin pak bundled with releases (`scientists.pak`) is a community
-conversion of third-party game assets and is **not** covered by the MIT license. Unaffiliated with
-the VOTV authors.
-
 ---
 
-### A note from the author
+## Credits & License
 
-This project is a free labour of love. I discovered VOTV in 2023 and played it
-for weeks relentlessly, and I've been coming back every year since to explore
-its new features. Every one of those runs was a great solo experience — and
-eventually I wanted to share it with someone in multiplayer.
+- **Original project:** **[VOTV-MP/Multivoid](https://github.com/VOTV-MP/Multivoid)** by **Pelmentor** and Multivoid contributors (full ledger in [`docs/credits.md`](docs/credits.md)).
+- **`0.10` port base:** **[petmav/Multivoid](https://github.com/petmav/Multivoid)** (branch `0.10-combined`, commit `615e7f44`).
+- **This unofficial `0.10.0_2` fork:** **[main-dog/Multivoid-0.10.0_2](https://github.com/main-dog/Multivoid-0.10.0_2)**.
 
-Let me be upfront: I'm not a programmer. Or rather, I am one — just with far
-less baggage than a project of this magnitude demands. My roles here are
-coordinator, director, tester, and architect.
+This is a **hook-only mod** containing **no Voices of the Void code or assets**. Licensed under the **MIT License** (see [`LICENSE`](LICENSE) and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)). The optional starter-skin pak (`scientists.pak`) is a community conversion of third-party assets and is not covered by the MIT license. Unaffiliated with the VOTV or original Multivoid authors.
 
-I've always been into modding. My first mods were for GTA:SA when I was 10 or
-11 — simple things like new objects on the map. Later I ran a SA-MP server with
-my own gamemode, and a few Minecraft servers, and along the way I picked up how
-it all actually works underneath. At some point I got into assembly-level mods
-with Cheat Engine and learned a few things there — what opcodes are, how memory
-scanning works, and so on — and made basic mods for some old games that way.
-
-I never went especially deep, but that experience turned out to be useful
-enough when I decided to build this project with Fable-5.
-
-Going in, I already knew about projects like SA-MP and MTA, so I had somewhere
-to pull principles and methodology from — and I did. Today's AI tools are
-genuinely something, and combining them with IDA 9 over MCP, a proper
-methodology, and agents analyzing Kismet bytecode gave me the dev environment
-and the virtual team I needed.
-
-To anyone hating on AI or AI-produced code: if you used AI for programming and
-got garbage results, it means either your process is the problem or your tool
-is a cheap one. Get a better tool, try a better methodology, and always
-document your progress. Not just progress — document everything, every session.
-And document it properly.
-
----
-
-<sub>Multivoid is alpha software. Back up your saves before testing. Bug reports welcome.</sub>
+<sub>Alpha software — back up your saves before playing.</sub>

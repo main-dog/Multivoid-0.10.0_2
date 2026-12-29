@@ -1,12 +1,13 @@
 # Multivoid 0.10.0_2 — Unofficial Co-op Mod for Voices of the Void (EN / RU / UK)
 
 [![Latest Release](https://img.shields.io/github/v/release/main-dog/Multivoid-0.10.0_2?label=Download%20Latest&style=for-the-badge&color=2ea043)](https://github.com/main-dog/Multivoid-0.10.0_2/releases/latest)
+[![Thunderstore](https://img.shields.io/badge/Thunderstore-Install%20via%20r2modman-23a6f0?style=for-the-badge)](https://thunderstore.io/c/voices-of-the-void/p/main_dog/Multivoid_0_10_0_2/)
 [![Game Target](https://img.shields.io/badge/VotV-Alpha%200.10.0__2-blue?style=for-the-badge)](https://github.com/main-dog/Multivoid-0.10.0_2/releases/latest)
 [![License](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)](LICENSE)
 
 > **Unofficial Community Port & Bugfix Edition (`b306`)** of **Multivoid** for **Voices of the Void Alpha `0.10.0_2`** — maintained by **[main-dog](https://github.com/main-dog/Multivoid-0.10.0_2)**.
 >
-> **Website / Download Page:** **[main-dog.github.io/Multivoid-0.10.0_2](https://main-dog.github.io/Multivoid-0.10.0_2/)** · **Releases:** **[GitHub Releases](https://github.com/main-dog/Multivoid-0.10.0_2/releases)**
+> **Thunderstore (r2modman):** **[main_dog / Multivoid_0_10_0_2](https://thunderstore.io/c/voices-of-the-void/p/main_dog/Multivoid_0_10_0_2/)** · **Website:** **[main-dog.github.io/Multivoid-0.10.0_2](https://main-dog.github.io/Multivoid-0.10.0_2/)** · **Releases:** **[GitHub Releases](https://github.com/main-dog/Multivoid-0.10.0_2/releases)**
 
 Multivoid adds drop-in multiplayer co-op (up to **8 players**, LAN / Direct IP / Radmin VPN / Hamachi) to **Voices of the Void Alpha `0.10.0_2`** without modifying original game files. This build (`b306`, protocol `306`) ships extensive co-op sync fixes across **17 audit blocks (`B01`–`B17`)**, frame-rate and network optimizations, and built-in **Russian (`ru`)** & **Ukrainian (`uk`)** UI translations (727/727 strings each).
 
@@ -16,7 +17,8 @@ Multivoid adds drop-in multiplayer co-op (up to **8 players**, LAN / Direct IP /
 
 | | |
 |---|---|
-| **Download (Windows)** | [**Multivoid-0.10.0_2-b306-win64.zip**](https://github.com/main-dog/Multivoid-0.10.0_2/releases/latest) |
+| **Thunderstore (r2modman)** | [**Multivoid_0_10_0_2 on Thunderstore**](https://thunderstore.io/c/voices-of-the-void/p/main_dog/Multivoid_0_10_0_2/) (recommended — auto-installs `unreal_shimloader`) |
+| **Download (Standalone)** | [**Multivoid-0.10.0_2-b306-win64.zip**](https://github.com/main-dog/Multivoid-0.10.0_2/releases/latest) |
 | **Game version** | Voices of the Void Alpha **0.10.0_2** (`exe 0x6af4b3e1`) |
 | **Current build** | **`b306`** (host and all clients must match `b306`) |
 | **Players** | Up to **8** (host + 7 clients) |

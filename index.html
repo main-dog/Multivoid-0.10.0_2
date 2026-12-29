@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Multivoid 0.10.0_2 (b306) — Voices of the Void Co-op Multiplayer Mod (EN / RU / UK)</title>
+  <meta name="description" content="Download Multivoid b306 — unofficial multiplayer co-op mod for Voices of the Void Alpha 0.10.0_2 (up to 8 players, LAN/Direct IP, B01-B17 fixes, synced caves, ATV, NPCs, events, FPS optimizations, built-in Russian and Ukrainian UI).">
+  <meta name="keywords" content="Multivoid, Multivoid 0.10.0_2, Voices of the Void multiplayer, Voices of the Void coop mod, VotV multiplayer 0.10, VotV кооп мод, Multivoid скачать, Voices of the Void мультиплеер">
+  <link rel="canonical" href="https://main-dog.github.io/Multivoid-0.10.0_2/">
+  <link rel="icon" type="image/png" href="icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Multivoid 0.10.0_2 (b306) — Voices of the Void Co-op Mod">
+  <meta property="og:description" content="Unofficial co-op multiplayer mod for Voices of the Void Alpha 0.10.0_2: up to 8 players, B01-B17 fixes, synced caves, ATV, NPCs, weather/events, and built-in RU/UK UI.">
+  <meta property="og:url" content="https://main-dog.github.io/Multivoid-0.10.0_2/">
+  <meta property="og:image" content="https://main-dog.github.io/Multivoid-0.10.0_2/icon.png">
+  <meta name="twitter:card" content="summary">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Multivoid 0.10.0_2 (Unofficial Co-op Mod for Voices of the Void)",
+    "softwareVersion": "0.10.0_2-b306",
+    "operatingSystem": "Windows 10/11 x64",
+    "applicationCategory": "GameApplication",
+    "license": "https://opensource.org/licenses/MIT",
+    "url": "https://main-dog.github.io/Multivoid-0.10.0_2/",
+    "downloadUrl": "https://github.com/main-dog/Multivoid-0.10.0_2/releases/download/v0.10.0_2-b306-unofficial/Multivoid-0.10.0_2-b306-win64.zip",
+    "codeRepository": "https://github.com/main-dog/Multivoid-0.10.0_2",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #121922;
+      --panel-2: #16202b;
+      --border: #253445;
+      --text: #e6edf3;
+      --muted: #93a4b7;
+      --amber: #f59e0b;
+      --green: #34d399;
+      --cyan: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top right, #132231 0%, var(--bg) 52%);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 36px 20px 64px; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 20px; align-items: center;
+      padding: 28px; border: 1px solid var(--border); border-radius: 16px;
+      background: linear-gradient(145deg, rgba(22,32,43,.95), rgba(11,15,20,.95));
+      box-shadow: 0 20px 50px rgba(0,0,0,.45);
+    }
+    header img { width: 92px; height: 92px; border-radius: 14px; border: 1px solid var(--border); }
+    .head-text { flex: 1; min-width: 240px; }
+    h1 { margin: 0 0 8px; font-size: clamp(1.5rem, 3vw, 2.15rem); line-height: 1.2; }
+    .sub { margin: 0 0 14px; color: var(--muted); }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .badge {
+      font-size: 0.82rem; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--panel); color: var(--text);
+    }
+    .badge.amber { border-color: rgba(245,158,11,.45); color: var(--amber); }
+    .badge.green { border-color: rgba(52,211,153,.45); color: var(--green); }
+    .badge.cyan  { border-color: rgba(56,189,248,.45); color: var(--cyan); }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; text-decoration: none;
+      padding: 11px 18px; border-radius: 10px; font-weight: 600; font-size: 0.95rem;
+      transition: transform .12s ease, opacity .12s ease;
+    }
+    .btn:hover { transform: translateY(-1px); opacity: .94; }
+    .btn-primary { background: var(--green); color: #062117; }
+    .btn-secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+    section {
+      margin-top: 24px; padding: 24px; border: 1px solid var(--border);
+      border-radius: 14px; background: rgba(18,25,34,.86);
+    }
+    h2 { margin: 0 0 12px; font-size: 1.25rem; color: var(--amber); }
+    h3 { margin: 16px 0 8px; font-size: 1.02rem; color: var(--cyan); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .card {
+      padding: 16px; border-radius: 10px; background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+    .card strong { display: block; margin-bottom: 6px; color: var(--text); }
+    .card p { margin: 0; font-size: 0.92rem; color: var(--muted); }
+    pre {
+      margin: 10px 0; padding: 12px 14px; border-radius: 8px; overflow-x: auto;
+      background: #070a0e; border: 1px solid var(--border); color: var(--green);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem;
+    }
+    code { color: var(--cyan); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    ul { margin: 8px 0 0; padding-left: 20px; }
+    li { margin-bottom: 6px; }
+    a { color: var(--cyan); }
+    footer { margin-top: 28px; color: var(--muted); font-size: 0.88rem; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <img src="icon.png" alt="Multivoid 0.10.0_2 icon">
+      <div class="head-text">
+        <h1>Multivoid 0.10.0_2 — Unofficial Co-op Mod for Voices of the Void</h1>
+        <p class="sub">Drop-in multiplayer for VotV Alpha 0.10.0_2 (up to 8 players, LAN / Direct IP, built-in EN / RU / UK UI) · Неофициальный кооперативный мод для Voices of the Void 0.10.0_2 (до 8 игроков, встроенный русский и украинский интерфейс).</p>
+        <div class="badges">
+          <span class="badge green">Latest: b306 (Protocol 306)</span>
+          <span class="badge amber">VotV Alpha 0.10.0_2</span>
+          <span class="badge cyan">EN · RU · UK · ZH</span>
+          <span class="badge">MIT License · Hook-only DLL</span>
+        </div>
+        <div class="actions">
+          <a class="btn btn-primary" href="https://github.com/main-dog/Multivoid-0.10.0_2/releases/download/v0.10.0_2-b306-unofficial/Multivoid-0.10.0_2-b306-win64.zip">Download b306 (Windows x64 .zip)</a>
+          <a class="btn btn-secondary" href="https://github.com/main-dog/Multivoid-0.10.0_2/releases">All Releases &amp; Notes</a>
+          <a class="btn btn-secondary" href="https://github.com/main-dog/Multivoid-0.10.0_2">GitHub Repository</a>
+        </div>
+      </div>
+    </header>
+
+    <section>
+      <h2>Installation / Установка (VotV Alpha 0.10.0_2)</h2>
+      <div class="grid">
+        <div class="card">
+          <strong>English</strong>
+          <p>1. Download &amp; extract <code>Multivoid-0.10.0_2-b306-win64.zip</code>.<br>
+             2. Run in PowerShell inside the extracted folder:</p>
+          <pre>powershell -ExecutionPolicy Bypass -File .\install.ps1</pre>
+          <p>3. Point it to <code>WindowsNoEditor</code> (where <code>VotV.exe</code> lives).<br>
+             4. Launch <code>VotV.exe</code> → <strong>Multiplayer</strong>. Host &amp; all clients must use <code>b306</code>. Default UDP port: <code>47621</code>.</p>
+        </div>
+        <div class="card">
+          <strong>Русский / Українська</strong>
+          <p>1. Скачайте и распакуйте <code>Multivoid-0.10.0_2-b306-win64.zip</code>.<br>
+             2. Выполните в PowerShell внутри папки:</p>
+          <pre>powershell -ExecutionPolicy Bypass -File .\install.ps1</pre>
+          <p>3. Укажите папку <code>WindowsNoEditor</code> (где лежит <code>VotV.exe</code>).<br>
+             4. Запустите игру → <strong>Мультиплеер</strong>. У всех игроков должна быть сборка <code>b306</code>. Порт LAN / Radmin VPN: <code>UDP 47621</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Key Features &amp; Fixes in b306 (Stages B01–B17)</h2>
+      <div class="grid">
+        <div class="card">
+          <strong>World, Caves &amp; Saves (B01, B05, B06)</strong>
+          <p>Synchronized caves (<code>untitled_1 ↔ sl_caves</code>), safe cave-exit overflow placement, Cyrillic/UTF-8 slots, atomic backups (#446), profile quarantine (#447), 2,269-item &amp; nested backpack rejoin, Backrooms recovery, instant host-stop flush.</p>
+        </div>
+        <div class="card">
+          <strong>Base, Signals, Power &amp; Economy (B02, B08, B09)</strong>
+          <p>Drive rack &amp; take-race fixes (#192, #210, #377), drone &amp; sack sync (#160), crypto miner GPU refunds &amp; fire extinguish, ATM/vending/awards economy, 54 serverboxes, radar mods, laptop parts, microwave/oven/BBQ, cameras, cremator &amp; woodchipper.</p>
+        </div>
+        <div class="card">
+          <strong>ATV, Physics &amp; Cleaning Tools (B07, B10)</strong>
+          <p>Zero-warp 3-body ATV suspension sync, anti-dupe wheels/parts/spare tire, 4-seat passengers + temporary 2nd ATV for 5+ players, 49+ simultaneous physics props, #404 shovel/rake across all 4 trash pile subclasses, vacuum, Roomba, physgun &amp; gravity gun.</p>
+        </div>
+        <div class="card">
+          <strong>NPCs, Kerfur, Erie &amp; Events (B11, B12, B13)</strong>
+          <p>Krampus target &amp; visibility, Insomniac late-join alpha, Living Erie Plush (#435), Gamer/color Kerfur (#185), Wolfgang brood, mannequin multi-viewer gaze, roach swarm, Poolwalker, death/revive fade, <code>net.sleep_all</code>, Easter/Halloween, Black Fog, 1,024-prop anti-gravity, Boar War, flood &amp; 9-pipe repair, salt rockets.</p>
+        </div>
+        <div class="card">
+          <strong>Voice, Media &amp; Built-in RU / UK UI (B14)</strong>
+          <p>3D positional voice &amp; 7-component desk audio attenuation, non-stealing TV channels, non-destructive console color repair, live nickname change, PTT keybind, DPI/Vulkan nameplates, and complete built-in Russian (<code>ru</code>) &amp; Ukrainian (<code>uk</code>) UI packs (727/727 strings).</p>
+        </div>
+        <div class="card">
+          <strong>Performance &amp; New Systems (B15–B17)</strong>
+          <p>ISO-8601 logs, NPC pose rest suppression &amp; 30m/80m mirror pacing, 30 ms pose batching, 100 ms nameplate raycast cache, unified prop verbs, extinguisher &amp; bucket fluids, building ledger, hook/link claims, content path-safety, mound digging, 15-class projectile sync, and RC drone/sled leases.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Credits &amp; License</h2>
+      <ul>
+        <li><strong>Original Multivoid:</strong> <a href="https://github.com/VOTV-MP/Multivoid">VOTV-MP/Multivoid</a> by Pelmentor and contributors (MIT License).</li>
+        <li><strong>0.10 Port Base:</strong> <a href="https://github.com/petmav/Multivoid">petmav/Multivoid</a> (<code>0.10-combined</code>, commit <code>615e7f44</code>).</li>
+        <li><strong>This Unofficial 0.10.0_2 Edition:</strong> <a href="https://github.com/main-dog/Multivoid-0.10.0_2">main-dog/Multivoid-0.10.0_2</a>.</li>
+        <li><strong>SHA-256 (<code>Multivoid-0.10.0_2-b306-win64.zip</code>):</strong> <code>C0931CC1241E688FA69BD7686181A98F158C0FBA41F93A52DF407600ACCCD6DE</code></li>
+      </ul>
+    </section>
+
+    <footer>
+      Hook-only mod — modifies no Voices of the Void files. Alpha software; back up <code>%LOCALAPPDATA%\VotV\Saved</code> before playing.
+    </footer>
+  </div>
+</body>
+</html>
